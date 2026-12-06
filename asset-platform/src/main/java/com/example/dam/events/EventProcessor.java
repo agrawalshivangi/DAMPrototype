@@ -54,7 +54,6 @@ public class EventProcessor {
         event.put("assetId", raw.path("assetId").asText());
         event.put("path", data.path("path").asText());
         event.put("version", raw.path("version").asInt());
-        event.put("status", data.path("status").asText());
         event.put("title", data.path("title").asText(null));
         event.put("occurredAt", data.path("occurredAt").asText());
         event.put("sourcePosition", raw.path("position").asLong());

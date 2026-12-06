@@ -53,7 +53,7 @@ App / UI ──► Asset API ──► rules ──► signed URL ──► App 
 
 | Class | Role |
 |---|---|
-| `asset/AssetController`, `AssetService` | Asset API: upload, versions, metadata, status, delete |
+| `asset/AssetController`, `AssetService` | Asset API: upload (same name = new version), metadata, tags, delete |
 | `asset/BusinessRules` | Required metadata, allowed file types, size limit, file name |
 | `storage/BlobStorage` | Signed upload and download URLs, size check |
 | `events/Journal`, `JournalProducer` | Journal and producer. Position is saved only after Kafka confirms (at-least-once) |
@@ -67,13 +67,12 @@ App / UI ──► Asset API ──► rules ──► signed URL ──► App 
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/api/assets/uploads` | Check rules, create the asset, return a signed upload URL |
-| POST | `/api/assets/{id}/versions/{v}/complete` | Confirm the file is in storage; asset becomes Draft; event |
-| POST | `/api/assets/{id}/versions/uploads` | Start a new version |
+| POST | `/api/assets/uploads` | Check rules and return a signed upload URL. Same folder and file name as an existing asset = next version of that asset (same asset ID) |
+| POST | `/api/assets/{id}/versions/{v}/complete` | Confirm the file is in storage; asset or new version becomes current; event. If a check fails here, the file (and a new asset) is deleted |
 | GET | `/api/assets`, `/api/assets/{id}` | List and fetch, with a signed download URL |
 | GET | `/api/assets/{id}/suggestions` | AI title, description and tags (simulated) |
 | PUT | `/api/assets/{id}/metadata` | Person approves or edits the suggestion |
-| PATCH | `/api/assets/{id}` | Change status (e.g. Released) or add tags |
+| PATCH | `/api/assets/{id}` | Add tags |
 | DELETE | `/api/assets/{id}?requestedBy=` | Delete (owner app only) |
 | POST | `/api/search` | Natural-language search |
 | GET | `/api/ops/status`, `/api/ops/activity` | Journal and saved position, lag, dead letters, activity feed |
@@ -81,10 +80,10 @@ App / UI ──► Asset API ──► rules ──► signed URL ──► App 
 ## Demo script (about 5 minutes)
 
 1. **Upload.** Choose an image, fill in the title and product, leave Confidentiality empty, then Upload. The upload is rejected by the business rules (400). Pick Confidentiality and upload again. Watch three steps: rules and signed URL, direct upload to storage, complete. The feed shows `AssetCreated` reaching the product app and the search index.
-2. **AI suggestion.** Edit the suggested tags and Approve. Status becomes Approved and `AssetUpdated` follows.
-3. **Search.** Try `latest approved shoe images`. Open "Equivalent AEM QueryBuilder query".
-4. **New version.** Upload a second file on the asset. History keeps v1 and v2, and `AssetUpdated` uses the same key, so it lands on the same partition.
-5. **Kafka outage.** Run `docker compose stop kafka`, then click Mark Released. The change is saved, the lag grows, and the saved position does not move. Run `docker compose start kafka` and the backlog is replayed in order.
+2. **AI suggestion.** Edit the suggested tags and Approve. The metadata is saved and `AssetUpdated` follows.
+3. **Search.** Try `latest running shoe campaign images`. Open "Equivalent AEM QueryBuilder query".
+4. **New version.** Upload a file with the same name again (as in AEM). It becomes v2 of the same asset, with the same asset ID. History keeps v1 and v2, and `AssetUpdated` uses the same key, so it lands on the same partition.
+5. **Kafka outage.** Run `docker compose stop kafka`, then add a tag in card 4. The change is saved, the lag grows, and the saved position does not move. Run `docker compose start kafka` and the backlog is replayed in order.
 6. **Consumer fails.** Tick "Simulate product app outage" and make a change. The product app retries, then the message goes to the dead letter topic. The search index is not affected.
 
 ## What is simulated
@@ -92,6 +91,7 @@ App / UI ──► Asset API ──► rules ──► signed URL ──► App 
 - **AI metadata suggestion:** keyword rules, not a model. In the target design this is AEM Smart Tags, and a person always approves.
 - **Natural-language search:** synonyms and simple filters, not a semantic model.
 - **Product app outage:** a switch in the UI.
+- There is no status lifecycle (no draft or released): once uploaded, an asset is an asset. A file that fails a check is deleted.
 - Security and authentication are left out.
 
 Sample data is for demonstration only. Built with AI assistance.

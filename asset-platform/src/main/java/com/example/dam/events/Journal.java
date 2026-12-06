@@ -23,7 +23,6 @@ public class Journal {
         data.put("assetId", a.getId().toString());
         data.put("path", a.path());
         data.put("version", a.getCurrentVersion());
-        data.put("status", a.getStatus().name());
         data.put("title", a.getTitle());
         data.put("occurredAt", Instant.now().toString());
         try {

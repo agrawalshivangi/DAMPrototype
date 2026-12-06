@@ -22,11 +22,12 @@ public class NaturalLanguageSearch {
             Map.entry("sneaker", "shoe"), Map.entry("sneakers", "shoe"), Map.entry("trainer", "shoe"), Map.entry("trainers", "shoe"),
             Map.entry("shoes", "shoe"), Map.entry("footwear", "shoe"), Map.entry("images", "image"), Map.entry("photo", "image"), Map.entry("photos", "image"),
             Map.entry("picture", "image"), Map.entry("pictures", "image"), Map.entry("imagery", "image"), Map.entry("marketing", "campaign"),
-            Map.entry("released", "approved"), Map.entry("newest", "latest"), Map.entry("recent", "latest"), Map.entry("runner", "running"));
+            Map.entry("newest", "latest"), Map.entry("recent", "latest"), Map.entry("runner", "running"));
     private static final Set<String> STOP = Set.of("the", "a", "an", "for", "of", "with", "show", "me", "find", "i", "need", "our",
-            "and", "in", "on", "to", "please", "all", "some", "that", "is", "are", "most");
+            "and", "in", "on", "to", "please", "all", "some", "that", "is", "are", "most",
+            "approved", "released", "final", "draft"); // no status lifecycle: these words do not filter anything
 
-    public record Criteria(List<String> keywords, String status, boolean imagesOnly, boolean latestFirst) {}
+    public record Criteria(List<String> keywords, boolean imagesOnly, boolean latestFirst) {}
     public record Hit(AssetView asset, int score, List<String> matched) {}
     public record Result(String query, Criteria understood, String queryBuilderEquivalent, List<Hit> hits) {}
 
@@ -42,7 +43,6 @@ public class NaturalLanguageSearch {
         Criteria c = parse(query);
         List<Hit> hits = new ArrayList<>();
         for (AssetView a : assets.list()) {
-            if (c.status() != null && !(a.status().equals(c.status()) || ("APPROVED".equals(c.status()) && "RELEASED".equals(a.status())))) continue;
             if (c.imagesOnly() && (a.mimeType() == null || !a.mimeType().startsWith("image/"))) continue;
             List<String> words = words(String.join(" ", nz(a.title()), nz(a.description()), nz(a.fileName()), String.join(" ", a.tags())));
             List<String> matched = c.keywords().stream().filter(words::contains).toList();
@@ -60,25 +60,21 @@ public class NaturalLanguageSearch {
 
     Criteria parse(String query) {
         List<String> keywords = new ArrayList<>();
-        String status = null;
         boolean images = false, latest = false;
         for (String w : words(query)) {
             if (STOP.contains(w)) continue;
             switch (w) {
                 case "latest" -> latest = true;
-                case "approved" -> status = "APPROVED";
-                case "draft" -> status = "DRAFT";
                 case "image" -> images = true;
                 default -> keywords.add(w);
             }
         }
-        return new Criteria(keywords, status, images, latest);
+        return new Criteria(keywords, images, latest);
     }
 
     private static String queryBuilder(Criteria c) {
         List<String> q = new ArrayList<>(List.of("path=/content/dam", "type=dam:Asset"));
         int i = 1;
-        if (c.status() != null) { q.add(i + "_property=jcr:content/metadata/status"); q.add(i + "_property.value=" + c.status()); i++; }
         if (c.imagesOnly()) { q.add(i + "_property=jcr:content/metadata/dc:format"); q.add(i + "_property.value=image/%"); q.add(i + "_property.operation=like"); }
         if (!c.keywords().isEmpty()) q.add("fulltext=" + String.join(" ", c.keywords()));
         if (c.latestFirst()) { q.add("orderby=@jcr:content/jcr:lastModified"); q.add("orderby.sort=desc"); }

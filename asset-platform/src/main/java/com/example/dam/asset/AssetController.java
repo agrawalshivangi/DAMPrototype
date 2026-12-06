@@ -22,16 +22,15 @@ public class AssetController {
         this.search = search;
     }
 
-    /** Step 1 of an upload: business rules, then a signed URL for direct upload to storage. */
+    /**
+     * Step 1 of an upload: business rules, then a signed URL for direct upload to storage.
+     * Same folder and file name as an existing asset = a new version of that asset (same asset ID), as in AEM.
+     */
     @PostMapping("/assets/uploads")
     @ResponseStatus(HttpStatus.CREATED)
     public UploadTicket initiateUpload(@Valid @RequestBody InitiateUploadRequest req) { return service.initiateUpload(req); }
 
-    @PostMapping("/assets/{id}/versions/uploads")
-    @ResponseStatus(HttpStatus.CREATED)
-    public UploadTicket initiateVersion(@PathVariable UUID id, @Valid @RequestBody InitiateVersionRequest req) { return service.initiateVersion(id, req); }
-
-    /** Step 3 of an upload: confirm the file is in storage; the asset or version becomes live and an event is journaled. */
+    /** Step 3 of an upload: confirm the file is in storage; the asset or new version becomes current and an event is journaled. */
     @PostMapping("/assets/{id}/versions/{version}/complete")
     public AssetView complete(@PathVariable UUID id, @PathVariable int version) { return service.complete(id, version); }
 

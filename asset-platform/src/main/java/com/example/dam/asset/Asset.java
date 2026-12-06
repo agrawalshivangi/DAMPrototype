@@ -7,12 +7,14 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
-/** An asset stored once, referenced everywhere by its ID. Stand-in for an AEM asset node. */
+/**
+ * An asset stored once, referenced everywhere by its ID. Stand-in for an AEM asset node.
+ * There is no status lifecycle: once its first version is stored, an asset simply exists.
+ * currentVersion 0 means the first upload has not completed yet.
+ */
 @Entity
 @Table(name = "asset")
 public class Asset {
-    public enum Status { UPLOADING, DRAFT, APPROVED, RELEASED }
-
     @Id private UUID id;
     private String fileName;
     private String folder;
@@ -22,7 +24,6 @@ public class Asset {
     private String product;
     private String confidentiality;
     @Column(length = 2000) private String tags = "";
-    @Enumerated(EnumType.STRING) private Status status;
     private int currentVersion;
     private String ownerApp;
     private Instant createdAt;
@@ -36,7 +37,6 @@ public class Asset {
         this.folder = folder;
         this.mimeType = mimeType;
         this.ownerApp = ownerApp;
-        this.status = Status.UPLOADING;
         this.createdAt = this.updatedAt = Instant.now();
     }
 
@@ -59,8 +59,7 @@ public class Asset {
     public void setProduct(String product) { this.product = product; }
     public String getConfidentiality() { return confidentiality; }
     public void setConfidentiality(String confidentiality) { this.confidentiality = confidentiality; }
-    public Status getStatus() { return status; }
-    public void setStatus(Status status) { this.status = status; }
+    public boolean isStored() { return currentVersion > 0; }
     public int getCurrentVersion() { return currentVersion; }
     public void setCurrentVersion(int currentVersion) { this.currentVersion = currentVersion; }
     public String getOwnerApp() { return ownerApp; }
