@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DAM Prototype · architecture walkthrough</title>
+<style>
+:root{--ink:#1C2433;--mut:#5B6472;--line:#DDE2EA;--bg:#F4F5F7;--card:#FFFFFF;--blue:#1F4E8C;--blue2:#E8EEF7;--ok:#1E7B4C;--ok2:#E6F4EC;--err:#B42318;--err2:#FDECEA;--warn:#8A5A12;--warn2:#FFF4DE;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.45}
+header{background:var(--card);border-bottom:1px solid var(--line);padding:14px 22px;display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap}
+header h1{margin:0;font-size:19px}
+header p{margin:2px 0 0;color:var(--mut);font-size:13px}
+.metrics{display:flex;gap:8px;flex-wrap:wrap}
+.m{border:1px solid var(--line);border-radius:8px;padding:6px 10px;min-width:96px}
+.m span{display:block;font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.03em}
+.m b{font-size:16px;font-family:var(--mono)}
+.m.bad{border-color:var(--err);background:var(--err2)}.m.bad b{color:var(--err)}
+.m.warnm{border-color:#E3B341;background:var(--warn2)}
+.wrap{display:grid;grid-template-columns:320px 1fr;gap:16px;padding:16px 22px;align-items:start}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.card h2{margin:0 0 10px;font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut)}
+.left{display:flex;flex-direction:column;gap:16px;position:sticky;top:16px}
+.right{display:flex;flex-direction:column;gap:16px;min-width:0}
+.scn{display:flex;flex-direction:column;gap:6px}
+.scn button{text-align:left;display:grid;grid-template-columns:24px 1fr;gap:8px;align-items:start;padding:8px 10px}
+.scn button .n{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--blue2);color:var(--blue);font-weight:700;font-size:12px}
+.scn button.sel{border-color:var(--blue);background:#F7F9FD}
+.scn button small{display:block;color:var(--mut);font-size:12px}
+button{font:inherit;border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;cursor:pointer;color:var(--ink)}
+button:hover{border-color:#AEB8C8}
+button.pri{background:var(--blue);border-color:var(--blue);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+input,textarea{font:inherit;width:100%;border:1px solid var(--line);border-radius:8px;padding:7px 9px;color:var(--ink)}
+textarea{min-height:54px;resize:vertical}
+label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mut)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.panel{display:flex;flex-direction:column;gap:10px}
+.proves{font-size:12px;background:var(--blue2);color:var(--blue);border-radius:6px;padding:6px 9px}
+.chip{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:2px 9px;font-size:12px;background:var(--blue2);color:var(--blue)}
+.chip.low{background:var(--warn2);color:var(--warn)}
+.chip button{border:0;background:none;padding:0;color:inherit;font-size:13px;line-height:1}
+.ai{background:var(--warn2);color:var(--warn);border-radius:6px;padding:6px 9px;font-size:12px}
+.res{border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px}
+.res.best{border-color:var(--blue);background:#F7F9FD}
+.res .t{font-weight:600}
+.mut{color:var(--mut)}.small{font-size:12px}
+svg text{font-family:Inter,Segoe UI,Arial,sans-serif}
+.node rect{fill:#fff;stroke:#9AA5B8;stroke-width:1.5;transition:all .2s}
+.node.ours rect{stroke:#B7791F;stroke-dasharray:5 4;fill:#FFFBF2}
+.node.adobe rect{fill:#F3F6FB}
+.node.on rect{stroke:var(--blue);stroke-width:3;fill:#DCE7F7;stroke-dasharray:none}
+.node.err rect,.node.down rect{stroke:var(--err);stroke-width:3;fill:var(--err2);stroke-dasharray:none}
+.node.okn rect{stroke:var(--ok);stroke-width:3;fill:var(--ok2);stroke-dasharray:none}
+.node text.t{font-size:12px;font-weight:600;fill:var(--ink)}
+.node text.s{font-size:10px;fill:var(--mut)}
+.edge{stroke:#B8C0CC;stroke-width:1.6;fill:none}
+.edge.on{stroke:var(--blue);stroke-width:2.6;stroke-dasharray:6 5;animation:flow .6s linear infinite}
+.edge.err{stroke:var(--err);stroke-width:2.6;stroke-dasharray:4 4}
+@keyframes flow{to{stroke-dashoffset:-22}}
+.legend{display:flex;gap:16px;font-size:12px;color:var(--mut);margin-top:6px;flex-wrap:wrap}
+.legend i{display:inline-block;width:14px;height:10px;border-radius:2px;margin-right:5px;vertical-align:middle;border:1.5px solid #9AA5B8}
+.two{display:grid;grid-template-columns:1fr 420px;gap:16px}
+.trace{max-height:330px;overflow:auto;font-family:var(--mono);font-size:12px}
+.trace table{width:100%;border-collapse:collapse}
+.trace td{padding:5px 6px;border-bottom:1px solid #EEF0F3;vertical-align:top;cursor:pointer}
+.trace tr.sel td{background:#EEF3FB}
+.trace td.c{color:var(--blue);white-space:nowrap}
+.st{font-weight:700;font-size:11px;padding:1px 6px;border-radius:4px;white-space:nowrap}
+.st.ok{background:var(--ok2);color:var(--ok)}.st.err{background:var(--err2);color:var(--err)}.st.warn{background:var(--warn2);color:var(--warn)}.st.info{background:#EEF0F3;color:#4B5563}.st.wait{background:var(--blue2);color:var(--blue)}
+pre{margin:0;font-family:var(--mono);font-size:12px;background:#F6F7F9;border:1px solid var(--line);border-radius:8px;padding:10px;max-height:330px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+.insp h3{margin:0 0 6px;font-size:13px}
+.repo{display:flex;flex-direction:column;gap:6px;max-height:300px;overflow:auto}
+.a{border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:12px}
+.a .t{font-weight:600;font-size:13px}
+.badge{border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700}
+.b-Draft{background:#EEF0F3;color:#4B5563}.b-Approved{background:var(--ok2);color:var(--ok)}.b-Released{background:var(--blue2);color:var(--blue)}
+.kt{font-family:var(--mono);font-size:12px;max-height:300px;overflow:auto}
+.kt table{width:100%;border-collapse:collapse}.kt td,.kt th{padding:4px 6px;border-bottom:1px solid #EEF0F3;text-align:left}
+.kt th{font-weight:600;color:var(--mut);font-size:11px}
+.cons{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:8px}
+.cons div{border:1px solid var(--line);border-radius:6px;padding:5px 7px;font-size:12px}
+.cons div.bad{border-color:var(--err);background:var(--err2)}
+.empty{color:var(--mut);font-size:13px}
+@media (max-width:1100px){.wrap{grid-template-columns:1fr}.left{position:static}.two{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+<div><h1>DAM Prototype · architecture walkthrough</h1>
+<p>AEM as a Cloud Service + our Integration Layer (Asset API, event services) + Kafka. Simulated end to end; nothing leaves this page.</p></div>
+<div class="metrics" id="metrics"></div>
+</header>
+
+<div class="wrap">
+<div class="left">
+<section class="card"><h2>Scenarios</h2><div class="scn" id="scn"></div>
+<div class="row" style="margin-top:10px"><button id="reset">Reset demo</button><span class="mut small">Speed <select id="speed"><option value="700">normal</option><option value="350">fast</option><option value="1100">slow</option></select></span></div></section>
+<section class="card panel" id="panel"></section>
+</div>
+
+<div class="right">
+<section class="card"><h2>Live architecture</h2>
+<svg viewBox="0 0 780 300" width="100%" id="arch" aria-label="Architecture: upload app, Asset API, AEM as a Cloud Service, blob storage, Adobe I/O Events journal, event producer, position store, Kafka raw topic, event processor, Kafka business topic, consumers and dead letter queue"></svg>
+<div class="legend"><span><i style="border-color:#B7791F;border-style:dashed;background:#FFFBF2"></i>our Integration Layer</span><span><i style="background:#F3F6FB"></i>Adobe (out of the box)</span><span><i></i>Kafka and consumers</span><span><i style="border-color:var(--blue);background:#DCE7F7"></i>active step</span></div>
+</section>
+
+<div class="two">
+<section class="card"><h2>Trace</h2><div class="trace" id="trace"><p class="empty">Pick a scenario and press Run.</p></div></section>
+<section class="card insp"><h2>Payload inspector</h2><div id="insp"><p class="empty">Click a trace step to see its request, response or event.</p></div></section>
+</div>
+
+<div class="two">
+<section class="card"><h2>AEM repository</h2><div class="repo" id="repo"></div></section>
+<section class="card"><h2>Kafka business topic and consumers</h2><div id="kafka"></div></section>
+</div>
+</div>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const now=()=>new Date();
+const hms=d=>d.toTimeString().slice(0,8)+'.'+String(d.getMilliseconds()).padStart(3,'0');
+const ago=n=>{const d=now();d.setDate(d.getDate()-n);return d};
+const rnd=()=>Math.random().toString(16).slice(2,10);
+const uid=()=>'urn:aaid:aem:'+rnd()+'-'+rnd().slice(0,4);
+let SPEED=700;
+
+/* ---------- architecture diagram ---------- */
+const N={
+ app:{x:10,y:110,t:'Upload app',s:'any internal app'},
+ api:{x:160,y:110,t:'Asset API',s:'Integration Layer',c:'ours'},
+ aem:{x:310,y:110,t:'AEMaaCS',s:'assets, versions, tags',c:'adobe'},
+ blob:{x:310,y:15,t:'Blob storage',s:'direct binary upload',c:'adobe'},
+ io:{x:460,y:110,t:'I/O Events',s:'journal',c:'adobe'},
+ prod:{x:620,y:110,t:'Event producer',s:'Integration Layer',c:'ours'},
+ pos:{x:620,y:15,t:'Position store',s:'last saved position',c:'ours'},
+ raw:{x:620,y:220,t:'Kafka raw topic',s:'Adobe format'},
+ proc:{x:460,y:220,t:'Event processor',s:'filter + map',c:'ours'},
+ biz:{x:310,y:220,t:'Kafka business',s:'key = asset ID'},
+ cp:{x:160,y:196,t:'Product app',s:'consumer',h:30},
+ cs:{x:160,y:232,t:'Search index',s:'consumer',h:30},
+ co:{x:160,y:268,t:'Campaign portal',s:'consumer',h:30},
+ dlq:{x:10,y:196,t:'Dead letter queue',s:'failed messages'}
+};
+const W=140,H=50;
+const E={
+ 'app-api':'M150,135 H160','api-aem':'M300,135 H310','app-blob':'M80,110 V40 H310','aem-blob':'M380,110 V65',
+ 'aem-io':'M450,135 H460','io-prod':'M600,135 H620','prod-pos':'M690,110 V65','prod-raw':'M690,160 V220',
+ 'raw-proc':'M620,245 H600','proc-biz':'M460,245 H450','biz-cp':'M310,238 C305,238 305,211 300,211','biz-cs':'M310,245 C305,245 305,247 300,247','biz-co':'M310,252 C305,252 305,283 300,283',
+ 'cp-dlq':'M160,211 H150','api-app':'M160,145 H150'
+};
+function drawArch(){
+ let s='<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8A94A6"/></marker></defs>';
+ for(const[k,d]of Object.entries(E))s+=`<path id="e-${k}" class="edge" d="${d}" marker-end="url(#ah)"/>`;
+ for(const[k,n]of Object.entries(N)){const h=n.h||H;s+=`<g id="n-${k}" class="node ${n.c||''}"><rect x="${n.x}" y="${n.y}" width="${W}" height="${h}" rx="7"/><text class="t" x="${n.x+W/2}" y="${n.y+(h>40?21:19)}" text-anchor="middle">${n.t}</text>${h>40?`<text class="s" x="${n.x+W/2}" y="${n.y+37}" text-anchor="middle">${n.s}</text>`:''}</g>`}
+ $('arch').innerHTML=s}
+function light(nodes=[],edges=[],cls='on'){
+ document.querySelectorAll('#arch .node').forEach(g=>g.classList.remove('on','err','okn'));
+ document.querySelectorAll('#arch .edge').forEach(e=>e.classList.remove('on','err'));
+ nodes.forEach(n=>{const g=$('n-'+n);if(g)g.classList.add(cls)});
+ edges.forEach(e=>{const p=$('e-'+e);if(p)p.classList.add(cls==='err'?'err':'on')});
+ ['raw','biz'].forEach(n=>$('n-'+n).classList.toggle('down',S.kafkaDown));
+ $('n-cp').classList.toggle('down',S.productFailing)}
+
+/* ---------- state ---------- */
+const S={assets:[],journal:[],saved:0,raw:[],biz:[],dlq:[],off:{cp:0,cs:0,co:0},kafkaDown:false,productFailing:false,lastUpload:null,busy:false};
+function seed(){
+ S.assets=[
+  {id:uid(),name:'running_campaign_2026_hero.jpg',folder:'brand',mime:'image/jpeg',title:'Running campaign 2026 hero image',desc:'Hero image of a running shoe used in the 2026 running campaign.',tags:[['running shoe',.95],['campaign',.9],['product imagery',.88]],status:'Approved',versions:[{label:'1.0',at:ago(400),by:'brand-svc',comment:'Initial upload'},{label:'1.1',at:ago(310),by:'brand-svc',comment:'Colour corrected'}]},
+  {id:uid(),name:'red_shoe_draft_crop.jpg',folder:'product',mime:'image/jpeg',title:'Red running shoe, draft crop',desc:'Early crop of a red running shoe photo, not yet reviewed.',tags:[['red running shoe',.93],['product imagery',.86]],status:'Draft',versions:[{label:'1.0',at:ago(3),by:'product-svc',comment:'Initial upload'}]},
+  {id:uid(),name:'blue_trail_shoe_packshot.jpg',folder:'product',mime:'image/jpeg',title:'Blue trail shoe packshot',desc:'Packshot of a blue trail shoe for the product catalogue.',tags:[['trail shoe',.94],['product imagery',.9],['catalogue',.81]],status:'Approved',versions:[{label:'1.0',at:ago(90),by:'product-svc',comment:'Initial upload'},{label:'1.1',at:ago(60),by:'product-svc',comment:'New background'},{label:'1.2',at:ago(20),by:'product-svc',comment:'Retouched'}]},
+  oldBanner()];
+ S.journal=[];for(let i=1;i<=40;i++)S.journal.push({pos:i,type:'aem.assets.asset.updated',seed:true});
+ S.saved=40;S.raw=[];S.biz=[];S.dlq=[];S.off={cp:0,cs:0,co:0};S.kafkaDown=false;S.productFailing=false;S.lastUpload=null}
+function oldBanner(){return {id:uid(),name:'old_banner_2024.psd',folder:'product',mime:'image/vnd.adobe.photoshop',title:'Old banner 2024 (obsolete)',desc:'Obsolete banner design from 2024.',tags:[['banner',.9],['design file',.84]],status:'Draft',versions:[{label:'1.0',at:ago(500),by:'product-svc',comment:'Initial upload'}]}}
+const cur=a=>a.versions[a.versions.length-1];
+const path=a=>`/content/dam/pc/${a.folder}/${a.name}`;
+const part=k=>{let h=0;for(const c of k)h=(h*31+c.charCodeAt(0))>>>0;return h%3};
+
+/* ---------- trace ---------- */
+let trace=[],selStep=-1;
+const NAMES={app:'Upload app',api:'Asset API',aem:'AEMaaCS',blob:'Blob storage',io:'I/O Events',prod:'Event producer',pos:'Position store',raw:'Kafka raw',proc:'Event processor',biz:'Kafka business',cp:'Product app',cs:'Search index',co:'Campaign portal',dlq:'Dead letter queue'};
+async function step(o){
+ const t=now();const ms=o.ms??(20+Math.round(Math.random()*120));
+ light(o.nodes||[o.n],o.edges||[],o.status==='err'?'err':(o.status==='ok'&&o.final)?'okn':'on');
+ trace.push({t,comp:NAMES[o.n],action:o.a,status:o.status||'ok',ms,payload:o.p});selStep=trace.length-1;renderTrace();renderAll();
+ await wait(o.d??SPEED)}
+function renderTrace(){
+ if(!trace.length){$('trace').innerHTML='<p class="empty">Pick a scenario and press Run.</p>';$('insp').innerHTML='<p class="empty">Click a trace step to see its request, response or event.</p>';return}
+ $('trace').innerHTML='<table>'+trace.map((r,i)=>`<tr data-i="${i}" class="${i===selStep?'sel':''}"><td class="mut">${hms(r.t)}</td><td class="c">${esc(r.comp)}</td><td>${esc(r.action)}</td><td><span class="st ${r.status}">${({ok:'OK',err:'ERROR',warn:'WARN',info:'INFO',wait:'WAIT'})[r.status]}</span></td><td class="mut">${r.ms} ms</td></tr>`).join('')+'</table>';
+ const tr=$('trace').querySelector('tr.sel');if(tr)tr.scrollIntoView({block:'nearest'});
+ const r=trace[selStep];
+ $('insp').innerHTML=r?`<h3>${esc(r.comp)} · ${esc(r.action)}</h3>${r.payload?`<pre>${esc(typeof r.payload==='string'?r.payload:JSON.stringify(r.payload,null,2))}</pre>`:'<p class="empty">No payload for this step.</p>'}`:''}
+$('trace').onclick=e=>{const tr=e.target.closest('tr');if(tr){selStep=+tr.dataset.i;renderTrace()}};
+
+/* ---------- panels ---------- */
+function renderAll(){
+ const lag=S.journal.length-S.saved;
+ const m=[['Assets in AEM',S.assets.length],['Journal position',S.journal.length],['Saved position',S.saved,lag>0?'warnm':''],['Event lag',lag+' events',lag>0?'warnm':''],['Kafka',S.kafkaDown?'DOWN':'UP',S.kafkaDown?'bad':''],['Business msgs',S.biz.length],['DLQ',S.dlq.length,S.dlq.length?'bad':'']];
+ $('metrics').innerHTML=m.map(([k,v,c])=>`<div class="m ${c||''}"><span>${k}</span><b>${esc(v)}</b></div>`).join('');
+ $('repo').innerHTML=S.assets.map(a=>`<div class="a"><div class="row" style="justify-content:space-between"><span class="t">${esc(a.title)}</span><span class="badge b-${a.status}">${a.status}</span></div><div class="mut">${esc(path(a))} · v${cur(a).label} · ${a.versions.length} version${a.versions.length>1?'s':''}</div><div class="row" style="gap:4px;margin-top:3px">${a.tags.map(t=>`<span class="chip">${esc(t[0])}</span>`).join('')}</div></div>`).join('');
+ const cons=[['cp','Product app'],['cs','Search index'],['co','Campaign portal']];
+ $('kafka').innerHTML=`<div class="cons">${cons.map(([k,n])=>`<div class="${k==='cp'&&S.productFailing?'bad':''}"><b>${n}</b><br><span class="mut">offset ${S.off[k]}${k==='cp'&&S.productFailing?' · failing':''}</span></div>`).join('')}</div>
+ <div class="kt"><table><tr><th>offset</th><th>partition</th><th>key (asset ID)</th><th>event</th><th>version</th></tr>${S.biz.slice().reverse().map(b=>`<tr><td>${b.offset}</td><td>${b.partition}</td><td>${esc(b.key.slice(13,21))}…</td><td>${b.type}</td><td>${b.version||''}</td></tr>`).join('')||'<tr><td colspan="5" class="mut">No business events yet.</td></tr>'}</table>
+ ${S.dlq.length?`<p style="color:var(--err);margin:8px 0 0"><b>Dead letter queue:</b> ${S.dlq.map(d=>esc(d.type+' for '+d.consumer)).join(', ')}</p>`:''}</div>`}
+
+/* ---------- event pipeline (journal -> producer -> Kafka -> processor -> consumers) ---------- */
+const MAP={'aem.assets.asset.created':'AssetCreated','aem.assets.asset.updated':'AssetUpdated','aem.assets.asset.metadata_updated':'AssetUpdated','aem.assets.asset.deleted':'AssetDeleted'};
+async function journalEvent(type,a){
+ const e={pos:S.journal.length+1,type,asset:{id:a.id,path:path(a),version:cur(a)?.label}};S.journal.push(e);
+ await step({n:'io',edges:['aem-io'],nodes:['aem','io'],a:`Journal entry ${e.pos}: ${type}`,p:{note:'Adobe I/O Events journal entry (simplified)',position:e.pos,event:{specversion:'1.0',type,source:'aem-author',id:rnd()+rnd(),time:now().toISOString(),data:{'repo:assetId':a.id,'repo:path':path(a),'version':cur(a)?.label}}}});
+ return e}
+async function pump(){
+ const pending=S.journal.filter(e=>e.pos>S.saved);if(!pending.length)return true;
+ await step({n:'prod',edges:['io-prod'],nodes:['io','prod'],a:`Read journal since position ${S.saved}: ${pending.length} new`,p:{request:`GET /events/journal?since=${S.saved}  (Adobe I/O Events journaling API, simplified)`,response:{events:pending.map(e=>({position:e.pos,type:e.type}))}}});
+ if(S.kafkaDown){
+  await step({n:'raw',edges:['prod-raw'],nodes:['prod','raw'],status:'err',a:'Publish to raw topic failed: broker unavailable',p:{error:'KafkaException: no brokers available (simulated outage)',action:'do not save position; retry with backoff'}});
+  await step({n:'pos',edges:['prod-pos'],nodes:['prod','pos'],status:'warn',a:`Position NOT saved: stays at ${S.saved}`,p:{savedPosition:S.saved,journalPosition:S.journal.length,lag:S.journal.length-S.saved,why:'Position moves only after Kafka confirms the write, so nothing is skipped.'}});
+  return false}
+ const newRaw=[];
+ for(const e of pending){const r={offset:S.raw.length,key:e.asset.id,value:e};S.raw.push(r);newRaw.push(r)}
+ await step({n:'raw',edges:['prod-raw'],nodes:['prod','raw'],a:`Appended ${newRaw.length} event(s) to raw topic, Kafka ack received`,p:{topic:'assets.raw',records:newRaw.map(r=>({offset:r.offset,partition:part(r.key),key:r.key,type:r.value.type})),acks:'all'}});
+ const from=S.saved;S.saved=pending[pending.length-1].pos;
+ await step({n:'pos',edges:['prod-pos'],nodes:['prod','pos'],a:`Position saved after ack: ${from} → ${S.saved}`,p:{savedPosition:S.saved}});
+ for(const r of newRaw){
+  const t=MAP[r.value.type];
+  if(!t){await step({n:'proc',edges:['raw-proc'],nodes:['raw','proc'],status:'info',a:`Filtered ${r.value.type} (not a business event)`,p:{dropped:r.value.type,reason:'technical event, no business meaning for consumers'}});continue}
+  const a=S.assets.find(x=>x.id===r.key)||{id:r.key};
+  const b={offset:S.biz.length,partition:part(r.key),key:r.key,type:t,version:r.value.asset.version};S.biz.push(b);
+  const msg={type:t,schemaVersion:1,assetId:r.key,path:r.value.asset.path,version:b.version,status:a.status,occurredAt:now().toISOString()};b.msg=msg;
+  await step({n:'biz',edges:['raw-proc','proc-biz'],nodes:['raw','proc','biz'],a:`Mapped to ${t}, published to business topic (offset ${b.offset}, partition ${b.partition})`,p:{topic:'assets.business',key:r.key,partition:b.partition,value:msg,note:'Same key (asset ID) → same partition → events for one asset stay in order.'}});
+  await deliver(b)}
+ return true}
+async function deliver(b){
+ const act={AssetCreated:['Asset reference saved','Indexed new asset','Asset available for campaigns'],AssetUpdated:[`Reference refreshed to v${b.version}`,'Index updated','Preview refreshed'],AssetDeleted:['Reference removed','Removed from index','Removed from portal']}[b.type];
+ for(const[i,k]of['cs','co','cp'].entries()){
+  const label=act[[1,2,0][i]];
+  if(k==='cp'&&S.productFailing){
+   for(let t=1;t<=3;t++)await step({n:'cp',edges:['biz-cp'],nodes:['biz','cp'],status:'err',a:`Processing failed, retry ${t}/3`,p:{consumer:'product-app',offset:b.offset,error:'HTTP 503 from product app database (simulated)',backoff:`${t*2}s`},d:SPEED*.7});
+   S.dlq.push({consumer:'Product app',type:b.type,offset:b.offset});S.off.cp=b.offset+1;
+   await step({n:'dlq',edges:['cp-dlq'],nodes:['cp','dlq'],status:'warn',a:'Moved to dead letter queue, alert raised',p:{topic:'assets.business.dlq',original:{topic:'assets.business',offset:b.offset,key:b.key},message:b.msg,why:'One failing consumer must not block the others. After the fix, replay from the DLQ.'}});
+   continue}
+  S.off[k]=b.offset+1;
+  await step({n:k,edges:['biz-'+k],nodes:['biz',k],a:`${label}; offset committed ${b.offset+1}`,p:{consumer:NAMES[k],received:b.msg,committedOffset:b.offset+1},d:SPEED*.6})}}
+
+/* ---------- AI suggestion (Smart Tags + suggested title/description) ---------- */
+const SUGGEST={title:'Red running shoe, side view',desc:'Product photo of a red running shoe on a light background, suitable for campaign and product pages.',tags:[['red running shoe',.96],['footwear',.93],['product imagery',.89],['campaign',.74],['sport',.62]]};
+
+/* ---------- natural-language search (simulated semantic layer → QueryBuilder) ---------- */
+const SYN={sneaker:'shoe',sneakers:'shoe',trainer:'shoe',trainers:'shoe',shoes:'shoe',footwear:'shoe',photo:'image',photos:'image',picture:'image',pictures:'image',imagery:'image',marketing:'campaign',released:'approved',newest:'latest',recent:'latest',run:'running',runner:'running',banners:'banner'};
+const STOP=new Set(['the','a','an','for','of','with','show','me','find','i','need','our','and','in','on','to','please','all','some','that','is','are','most']);
+function parseQ(q){const o={c:[],status:null,image:false,latest:false};q.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).forEach(w=>{w=SYN[w]??w;if(STOP.has(w))return;if(w==='latest')o.latest=true;else if(w==='approved')o.status='Approved';else if(w==='draft')o.status='Draft';else if(w==='image')o.image=true;else o.c.push(w)});return o}
+function hay(a){return (a.title+' '+a.desc+' '+a.tags.map(t=>t[0]).join(' ')).toLowerCase().split(/[^a-z0-9]+/).map(w=>SYN[w]??w)}
+
+/* ---------- scenarios ---------- */
+const SC=[
+ {k:'upload',t:'Upload: happy path',s:'Rules, direct binary upload, Smart Tags with human review, AssetCreated',proves:'Files go straight to Adobe storage, never through our API or AEM. AI suggests metadata; a person approves it. Every change becomes an event.'},
+ {k:'reject',t:'Upload rejected',s:'Business rules stop a bad upload',proves:'Rules live in one place (our Asset API). Bad uploads are stopped before AEM: nothing stored, no event.'},
+ {k:'version',t:'New version',s:'AEM versioning, AssetUpdated in order',proves:'Standard AEM versioning with full history. Events are keyed by asset ID, so one asset’s events always arrive in order.'},
+ {k:'outage',t:'Kafka outage and replay',s:'Producer pauses, nothing is lost',proves:'The producer saves its journal position only after Kafka confirms. During an outage the backlog waits in Adobe’s journal and is replayed in order.'},
+ {k:'consumer',t:'Consumer fails',s:'Retry, dead letter queue, others unaffected',proves:'A failing consumer is retried, then parked in a dead letter queue. Other consumers carry on.'},
+ {k:'search',t:'Natural-language search and fetch',s:'NL query → AEM QueryBuilder → fetch by ID',proves:'Apps find assets with AEM’s built-in search and fetch by asset ID; nobody keeps a copy. The natural-language layer is simulated here.'}];
+let active='upload';
+function renderScn(){$('scn').innerHTML=SC.map((s,i)=>`<button data-k="${s.k}" class="${s.k===active?'sel':''}"><span class="n">${i+1}</span><span><b>${s.t}</b><small>${s.s}</small></span></button>`).join('')}
+$('scn').onclick=e=>{const b=e.target.closest('button');if(!b||S.busy)return;active=b.dataset.k;renderScn();renderPanel()};
+function renderPanel(extra=''){
+ const s=SC.find(x=>x.k===active);
+ const input=active==='search'?`<label>Ask in plain language<input id="nlq" value="latest approved running shoe campaign image"></label>`:'';
+ $('panel').innerHTML=`<h2 style="margin:0">${SC.indexOf(s)+1} · ${s.t}</h2><div class="proves"><b>Proves:</b> ${s.proves}</div>${input}<div class="row"><button class="pri" id="run" ${S.busy?'disabled':''}>Run scenario</button></div><div id="pex">${extra}</div>`;
+ $('run').onclick=run}
+async function run(){
+ if(S.busy)return;S.busy=true;trace=[];selStep=-1;renderTrace();renderPanel();
+ try{await RUN[active]()}catch(err){console.error(err)}
+ S.busy=false;$('run')&&($('run').disabled=false)}
+
+const RUN={
+ async upload(){
+  const meta={title:'Red running shoe photo',product:'RS-500',status:'Draft',confidentiality:'Internal'};
+  const size=48*1024*1024;
+  await step({n:'app',edges:['app-api'],nodes:['app','api'],a:'POST /api/assets (upload request + metadata)',p:{request:'POST /api/assets',body:{fileName:'red_running_shoe.jpg',fileSize:size,mimeType:'image/jpeg',folder:'product',metadata:meta}}});
+  await step({n:'api',a:'Business rules passed',p:{checks:{requiredMetadata:'title, product, status, confidentiality ✓',fileType:'jpg allowed ✓',fileSize:'48 MB ≤ 5 GB ✓',naming:'letters, numbers, _ . - only ✓',appPermission:'product-svc may write /content/dam/pc/product ✓'}}});
+  const token=rnd()+rnd();
+  await step({n:'aem',edges:['api-aem'],nodes:['api','aem'],a:'initiateUpload: AEM returns upload URLs',p:{request:'POST /content/dam/pc/product.initiateUpload.json',body:{fileName:'red_running_shoe.jpg',fileSize:size},response:{completeURI:'/content/dam/pc/product.completeUpload.json',files:[{fileName:'red_running_shoe.jpg',mimeType:'image/jpeg',uploadToken:token,minPartSize:10485760,maxPartSize:104857600,uploadURIs:['https://blob.example/…/part1?sig=…','https://blob.example/…/part2?sig=…']}]},note:'Our API returns these URLs to the app.'}});
+  await step({n:'api',edges:['api-app'],nodes:['api','app'],a:'202: upload URLs returned to the app',p:{status:202,body:{uploadURIs:2,partSize:'24 MB',expiresIn:'short-lived signed URLs'}}});
+  for(const p of [1,2])await step({n:'blob',edges:['app-blob'],nodes:['app','blob'],a:`PUT part ${p}/2 straight to blob storage (24 MB)`,p:{request:`PUT https://blob.example/…/part${p}?sig=…`,bytes:size/2,note:'Binary goes directly to Adobe’s cloud storage. It does not pass through our Asset API or AEM.'}});
+  const a={id:uid(),name:'red_running_shoe.jpg',folder:'product',mime:'image/jpeg',title:meta.title,desc:'',tags:[],status:'Draft',versions:[{label:'1.0',at:now(),by:'product-svc',comment:'Initial upload'}]};
+  await step({n:'aem',edges:['api-aem'],nodes:['api','aem'],a:'completeUpload: asset created, version 1.0',p:{request:'POST /content/dam/pc/product.completeUpload.json',body:{fileName:a.name,mimeType:a.mime,uploadToken:token},response:{status:201,assetId:a.id,path:path(a)}}});
+  S.assets.unshift(a);S.lastUpload=a;
+  await journalEvent('aem.assets.asset.created',a);
+  await pump();
+  await step({n:'aem',nodes:['aem'],a:'Processing profile: renditions + Smart Tags',p:{renditions:['cq5dam.thumbnail.319.319.png','cq5dam.web.1280.1280.jpeg'],smartTags:SUGGEST.tags.map(([t,c])=>({tag:t,confidence:c}))}});
+  await journalEvent('aem.assets.asset.processing_completed',a);
+  await pump();
+  // human review
+  await step({n:'api',nodes:['api'],status:'wait',a:'AI suggestions waiting for human review',p:{smartTags:SUGGEST.tags,suggestedTitle:SUGGEST.title,suggestedDescription:SUGGEST.desc,rule:'Nothing becomes final metadata until a person approves it.'},d:50});
+  const approved=await review(a);
+  Object.assign(a,{title:approved.title,desc:approved.desc,tags:approved.tags,status:'Approved'});
+  await step({n:'aem',edges:['api-aem'],nodes:['api','aem'],a:'Approved metadata saved (Assets HTTP API)',p:{request:`PUT /api/assets/pc/product/${a.name}`,body:{class:'asset',properties:{'dc:title':a.title,'dc:description':a.desc,'cq:tags':a.tags.map(t=>t[0]),status:'Approved',reviewedBy:'product-owner',source:approved.edited?'AI suggestion, edited by user':'AI suggestion, accepted by user'}}}});
+  await journalEvent('aem.assets.asset.metadata_updated',a);
+  await pump();
+  $('pex').innerHTML='<p class="small" style="color:var(--ok)"><b>Done.</b> Approved metadata saved in AEM and published as AssetUpdated.</p>';
+  await step({n:'api',nodes:['app','api','aem','io','prod','raw','proc','biz','cp','cs','co'],status:'ok',final:true,a:'Done: stored once, reviewed, published',p:{assetId:a.id,version:'1.0',status:'Approved',events:['AssetCreated','AssetUpdated (metadata approved)']}})},
+
+ async reject(){
+  const body={fileName:'setup tool.exe',fileSize:7340032,mimeType:'application/x-msdownload',folder:'product',metadata:{title:'Setup tool',product:'',status:'Draft',confidentiality:''}};
+  await step({n:'app',edges:['app-api'],nodes:['app','api'],a:'POST /api/assets',p:{request:'POST /api/assets',body}});
+  await step({n:'api',nodes:['api'],status:'err',a:'Business rules failed (3)',p:{failed:['Required metadata missing: product','Required metadata missing: confidentiality','File type .exe is not allowed','File name contains a space'],passed:['File size 7 MB ≤ 5 GB']}});
+  await step({n:'api',edges:['api-app'],nodes:['api','app'],status:'err',a:'400 Bad Request returned to the app',p:{status:400,body:{error:'VALIDATION_FAILED',details:['metadata.product is required','metadata.confidentiality is required','fileType .exe not allowed','fileName must not contain spaces']}}});
+  await step({n:'api',nodes:['api'],status:'info',final:true,a:'Nothing sent to AEM, nothing stored, no event',p:{aemCalls:0,eventsPublished:0}})},
+
+ async version(){
+  const a=S.lastUpload||S.assets.find(x=>x.status==='Approved');const next=(parseFloat(cur(a).label)+0.1).toFixed(1);const size=52*1024*1024;const token=rnd()+rnd();
+  await step({n:'app',edges:['app-api'],nodes:['app','api'],a:`POST /api/assets/${a.id.slice(13,21)}…/versions`,p:{request:`POST /api/assets/${a.id}/versions`,body:{fileName:a.name,fileSize:size,comment:'New colourway'}}});
+  await step({n:'api',nodes:['api'],a:'Business rules passed; owner app confirmed',p:{checks:{owner:'product-svc owns this asset ✓',fileType:'jpg ✓',fileSize:'52 MB ✓'}}});
+  await step({n:'aem',edges:['api-aem'],nodes:['api','aem'],a:'initiateUpload for the existing asset',p:{request:`POST /content/dam/pc/${a.folder}.initiateUpload.json`,body:{fileName:a.name,fileSize:size}}});
+  for(const p of [1,2,3])await step({n:'blob',edges:['app-blob'],nodes:['app','blob'],a:`PUT part ${p}/3 straight to blob storage`,p:{request:`PUT https://blob.example/…/part${p}?sig=…`},d:SPEED*.6});
+  a.versions.push({label:next,at:now(),by:'product-svc',comment:'New colourway'});
+  await step({n:'aem',edges:['api-aem'],nodes:['api','aem'],a:`completeUpload with createVersion: v${next}`,p:{request:`POST /content/dam/pc/${a.folder}.completeUpload.json`,body:{fileName:a.name,uploadToken:token,createVersion:true,versionLabel:next,versionComment:'New colourway'},versionHistory:a.versions.map(v=>({version:v.label,by:v.by,comment:v.comment,at:v.at.toISOString()}))}});
+  await journalEvent('aem.assets.asset.updated',a);
+  await pump();
+  await step({n:'biz',nodes:['biz'],status:'ok',final:true,a:`Order kept: all events for this asset are on partition ${part(a.id)}`,p:{key:a.id,partition:part(a.id),eventsForThisAsset:S.biz.filter(b=>b.key===a.id).map(b=>({offset:b.offset,type:b.type,version:b.version}))}})},
+
+ async outage(){
+  const a=S.lastUpload||S.assets[0];
+  S.kafkaDown=true;
+  await step({n:'raw',nodes:['raw','biz'],status:'err',a:'Kafka cluster unavailable (simulated outage)',p:{brokers:'0 of 3 reachable'}});
+  await step({n:'app',edges:['app-api','api-aem'],nodes:['app','api','aem'],a:'Business keeps working: status set to Released',p:{request:`PATCH /api/assets/${a.id}`,body:{status:'Released'},note:'Uploads and edits still work. Only event delivery is paused.'}});
+  a.status='Released';await journalEvent('aem.assets.asset.metadata_updated',a);
+  await pump();
+  await step({n:'app',edges:['app-api','api-aem'],nodes:['app','api','aem'],a:'Another change: tag "spring launch" added',p:{request:`PATCH /api/assets/${a.id}`,body:{addTags:['spring launch']}}});
+  a.tags.push(['spring launch',1]);await journalEvent('aem.assets.asset.metadata_updated',a);
+  await step({n:'prod',edges:['prod-raw'],nodes:['prod','raw'],status:'err',a:'Retry with backoff (2 s, 4 s): still down',p:{retries:2,backlogInJournal:S.journal.length-S.saved,note:'Events wait safely in Adobe’s journal (kept for several days).'}});
+  await wait(SPEED);
+  S.kafkaDown=false;
+  await step({n:'raw',nodes:['raw','biz'],status:'ok',a:'Kafka restored',p:{brokers:'3 of 3 reachable'}});
+  await pump();
+  await step({n:'pos',nodes:['pos','prod'],status:'ok',final:true,a:'Recovered: 0 events lost, order kept',p:{savedPosition:S.saved,journalPosition:S.journal.length,lag:S.journal.length-S.saved,lost:0}})},
+
+ async consumer(){
+  let a=S.assets.find(x=>x.name==='old_banner_2024.psd');if(!a){a=oldBanner();S.assets.push(a)}
+  S.productFailing=true;
+  await step({n:'cp',nodes:['cp'],status:'err',a:'Product app database is down (simulated)',p:{consumer:'product-app',health:'DOWN'}});
+  await step({n:'app',edges:['app-api'],nodes:['app','api'],a:'DELETE /api/assets/… (obsolete banner)',p:{request:`DELETE /api/assets/${a.id}`}});
+  await step({n:'api',nodes:['api'],a:'Owner check passed',p:{owner:'product-svc ✓'}});
+  await step({n:'aem',edges:['api-aem'],nodes:['api','aem'],a:'Asset deleted in AEM',p:{request:`DELETE /api/assets/pc/${a.folder}/${a.name}`,response:{status:200}}});
+  const snap={...a};S.assets=S.assets.filter(x=>x!==a);
+  await journalEvent('aem.assets.asset.deleted',snap);
+  await pump();
+  S.productFailing=false;
+  await step({n:'dlq',nodes:['dlq','cs','co'],status:'ok',final:true,a:'Search and portal updated; product app message parked in DLQ',p:{searchIndex:'updated',campaignPortal:'updated',productApp:'message in DLQ, replay after fix',dlqSize:S.dlq.length}})},
+
+ async search(){
+  const q=($('nlq')?.value||'').trim()||'latest approved running shoe campaign image';
+  await step({n:'app',edges:['app-api'],nodes:['app','api'],a:'POST /api/search (natural language)',p:{request:'POST /api/search',body:{query:q}}});
+  const p=parseQ(q);
+  await step({n:'api',nodes:['api'],a:'Query understood (simulated semantic layer)',p:{query:q,understood:{about:p.c,status:p.status,type:p.image?'image':null,order:p.latest?'latest first':null},synonymsUsed:'e.g. sneaker/trainer → shoe, photo/picture → image, released → approved',note:'Simulated here. In production: an AI or vector search service in front of AEM search.'}});
+  const qb=['path=/content/dam/pc','type=dam:Asset'];let i=1;
+  if(p.status){qb.push(`${i}_property=jcr:content/metadata/status`,`${i}_property.value=${p.status}`);i++}
+  if(p.image){qb.push(`${i}_property=jcr:content/metadata/dc:format`,`${i}_property.value=image/%`,`${i}_property.operation=like`);i++}
+  if(p.c.length)qb.push('fulltext='+p.c.join(' '));
+  if(p.latest)qb.push('orderby=@jcr:content/jcr:lastModified','orderby.sort=desc');
+  qb.push('p.limit=5');
+  let rows=S.assets.map(a=>{const h=hay(a);const hit=p.c.filter(c=>h.includes(c));return{a,hit,score:p.c.length?hit.length/p.c.length:1}})
+   .filter(r=>r.score>0&&(!p.status||r.a.status===p.status||(p.status==='Approved'&&r.a.status==='Released'))&&(!p.image||r.a.mime.startsWith('image/')));
+  rows.sort((x,y)=>(y.score-x.score)||(p.latest?cur(y.a).at-cur(x.a).at:0));rows=rows.slice(0,4);
+  await step({n:'aem',edges:['api-aem'],nodes:['api','aem'],a:`AEM QueryBuilder: ${rows.length} hit(s)`,p:{request:'GET /bin/querybuilder.json',query:qb.join('\n'),hits:rows.map(r=>({path:path(r.a),title:r.a.title,status:r.a.status,version:cur(r.a).label,score:Math.round(r.score*100)+'%'}))}});
+  $('pex').innerHTML=rows.length?rows.map((r,j)=>`<div class="res ${j===0?'best':''}"><div class="row" style="justify-content:space-between"><span class="t">${esc(r.a.title)}</span><span class="badge b-${r.a.status}">${r.a.status}</span></div><div class="small mut">${esc(r.a.name)} · v${cur(r.a).label} · ${Math.round(r.score*100)}% match</div><div class="row" style="gap:4px;margin-top:3px">${r.a.tags.map(t=>`<span class="chip">${esc(t[0])}</span>`).join('')}</div></div>`).join(''):'<p class="empty">No matching assets.</p>';
+  if(!rows.length)return;
+  const b=rows[0].a;
+  await step({n:'aem',edges:['api-aem'],nodes:['app','api','aem'],status:'ok',final:true,a:'Best match fetched by asset ID',p:{request:`GET /api/assets/${b.id}  →  GET /api/assets/pc/${b.folder}/${b.name}.json`,response:{assetId:b.id,title:b.title,description:b.desc,status:b.status,version:cur(b).label,tags:b.tags.map(t=>t[0]),renditions:{thumbnail:path(b)+'/_jcr_content/renditions/cq5dam.thumbnail.319.319.png',web:path(b)+'/_jcr_content/renditions/cq5dam.web.1280.1280.jpeg'}},note:'The app keeps only the asset ID and fetches when needed: no local copy.'}})}
+};
+
+function review(a){return new Promise(res=>{
+ let d={title:SUGGEST.title,desc:SUGGEST.desc,tags:SUGGEST.tags.map(t=>[...t]),edited:false};
+ const draw=()=>{$('pex').innerHTML=`<div class="ai"><b>Review AI suggestions.</b> Smart Tags (AEM) and a suggested title and description. Nothing is final until you approve. Low-confidence tags are marked.</div>
+  <label>Title<input id="rt" value="${esc(d.title)}"></label><label>Description<textarea id="rd">${esc(d.desc)}</textarea></label>
+  <label>Tags (confidence)<div class="row" style="gap:5px" id="rg">${d.tags.map((t,i)=>`<span class="chip ${t[1]<.8?'low':''}">${esc(t[0])} · ${Math.round(t[1]*100)}%<button data-x="${i}" aria-label="Remove ${esc(t[0])}">×</button></span>`).join('')}</div></label>
+  <input id="rn" placeholder="add a tag and press Enter">
+  <div class="row"><button class="pri" id="rok">Approve metadata</button><span class="mut small">${d.edited?'Edited by you':'Unchanged AI suggestion'}</span></div>`;
+  const sync=()=>{if(d.title!==$('rt').value||d.desc!==$('rd').value)d.edited=true;d.title=$('rt').value;d.desc=$('rd').value};
+  $('rg').onclick=e=>{const x=e.target.dataset.x;if(x!==undefined){sync();d.tags.splice(+x,1);d.edited=true;draw()}};
+  $('rn').onkeydown=e=>{if(e.key==='Enter'&&e.target.value.trim()){sync();d.tags.push([e.target.value.trim().toLowerCase(),1]);d.edited=true;draw();$('rn').focus()}};
+  $('rok').onclick=()=>{sync();if(!d.title.trim()||!d.tags.length){alert('A title and at least one tag are required.');return}$('pex').innerHTML='<p class="small" style="color:var(--ok)"><b>Approved by you.</b> Saving to AEM…</p>';res(d)}};
+ draw()})}
+
+$('reset').onclick=()=>{if(S.busy)return;seed();trace=[];selStep=-1;renderTrace();renderAll();renderPanel();light([])};
+$('speed').onchange=e=>SPEED=+e.target.value;
+drawArch();seed();renderScn();renderPanel();renderAll();renderTrace();light([]);
+}
+</script>
+</body>
+</html>
