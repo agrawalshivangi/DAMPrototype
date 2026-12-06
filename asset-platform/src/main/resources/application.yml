@@ -50,3 +50,8 @@ logging:
     org.apache.kafka: WARN
     org.springframework.kafka: WARN
     org.apache.kafka.clients.NetworkClient: ERROR
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    tags-sorter: alpha

@@ -10,30 +10,33 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-/** In-memory trace of what each component did, so the demo UI can show the flow step by step. */
+/**
+ * Step-by-step details go to the application log only (ok / warn / error).
+ * The demo UI shows just the business events that apps receive from Kafka (event).
+ */
 @Component
 public class ActivityLog {
     private static final Logger log = LoggerFactory.getLogger(ActivityLog.class);
-    private static final int MAX = 300;
+    private static final int MAX = 200;
 
-    public record Entry(long seq, Instant at, String component, String status, String message) {}
+    /** One business event as shown in the demo view. */
+    public record BusinessEvent(long seq, Instant at, String type, String assetId, String fileName, String detail) {}
 
-    private final Deque<Entry> entries = new ConcurrentLinkedDeque<>();
+    private final Deque<BusinessEvent> events = new ConcurrentLinkedDeque<>();
     private final AtomicLong seq = new AtomicLong();
 
-    public void ok(String component, String message) { add(component, "OK", message); }
-    public void warn(String component, String message) { add(component, "WARN", message); }
-    public void error(String component, String message) { add(component, "ERROR", message); }
+    public void ok(String component, String message) { log.info("[{}] {}", component, message); }
+    public void warn(String component, String message) { log.warn("[{}] {}", component, message); }
+    public void error(String component, String message) { log.error("[{}] {}", component, message); }
 
-    private void add(String component, String status, String message) {
-        entries.addLast(new Entry(seq.incrementAndGet(), Instant.now(), component, status, message));
-        while (entries.size() > MAX) entries.pollFirst();
-        log.info("[{}] {} {}", component, status, message);
+    public void event(String type, String assetId, String fileName, String detail) {
+        events.addLast(new BusinessEvent(seq.incrementAndGet(), Instant.now(), type, assetId, fileName, detail));
+        while (events.size() > MAX) events.pollFirst();
     }
 
-    public List<Entry> since(long afterSeq) {
-        List<Entry> out = new ArrayList<>();
-        for (Entry e : entries) if (e.seq() > afterSeq) out.add(e);
+    public List<BusinessEvent> since(long afterSeq) {
+        List<BusinessEvent> out = new ArrayList<>();
+        for (BusinessEvent e : events) if (e.seq() > afterSeq) out.add(e);
         return out;
     }
 }

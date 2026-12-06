@@ -16,19 +16,17 @@ public class AssetVersion {
     private String storageKey;
     private long sizeBytes;
     private String comment;
-    private String createdBy;
     @Enumerated(EnumType.STRING) private State state;
     private Instant createdAt;
 
     protected AssetVersion() {}
 
-    public AssetVersion(UUID assetId, int versionNumber, String storageKey, long sizeBytes, String comment, String createdBy) {
+    public AssetVersion(UUID assetId, int versionNumber, String storageKey, long sizeBytes, String comment) {
         this.assetId = assetId;
         this.versionNumber = versionNumber;
         this.storageKey = storageKey;
         this.sizeBytes = sizeBytes;
         this.comment = comment;
-        this.createdBy = createdBy;
         this.state = State.PENDING;
         this.createdAt = Instant.now();
     }
@@ -40,7 +38,6 @@ public class AssetVersion {
     public long getSizeBytes() { return sizeBytes; }
     public void setSizeBytes(long sizeBytes) { this.sizeBytes = sizeBytes; }
     public String getComment() { return comment; }
-    public String getCreatedBy() { return createdBy; }
     public State getState() { return state; }
     public void setState(State state) { this.state = state; }
     public Instant getCreatedAt() { return createdAt; }

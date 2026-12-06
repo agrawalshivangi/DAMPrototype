@@ -10,12 +10,12 @@
 body{margin:0;font-family:Inter,Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.45}
 header{background:var(--card);border-bottom:1px solid var(--line);padding:14px 22px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
 header h1{margin:0;font-size:19px}header p{margin:2px 0 0;color:var(--mut);font-size:13px}
-.metrics{display:flex;gap:8px;flex-wrap:wrap}
-.m{border:1px solid var(--line);border-radius:8px;padding:6px 10px;min-width:92px}
-.m span{display:block;font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.03em}
-.m b{font-size:16px;font-family:var(--mono)}
-.m.bad{border-color:var(--err);background:var(--err2)}.m.bad b{color:var(--err)}
-.m.warnm{border-color:#E3B341;background:var(--warn2)}
+.hlink{font-size:13px;color:var(--blue);text-decoration:none;border:1px solid var(--line);border-radius:8px;padding:6px 12px;background:#fff}
+.kstat{font-size:12px;font-family:var(--mono);border-radius:999px;padding:2px 10px;background:var(--ok2);color:var(--ok);white-space:nowrap}
+.kstat.bad{background:var(--err2);color:var(--err)}
+.hrow{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.alist{display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto}
+.res.sel{border-color:var(--blue);background:#F7F9FD}
 .wrap{display:grid;grid-template-columns:minmax(0,1fr) 460px;gap:16px;padding:16px 22px;align-items:start}
 .col{display:flex;flex-direction:column;gap:16px;min-width:0}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
@@ -44,11 +44,9 @@ label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mut)
 .ver{border-left:3px solid var(--line);padding:3px 9px;font-size:13px}.ver.cur{border-color:var(--blue)}
 pre{margin:0;font-family:var(--mono);font-size:12px;background:#F6F7F9;border:1px solid var(--line);border-radius:8px;padding:8px;white-space:pre-wrap}
 .feed{font-family:var(--mono);font-size:12px;max-height:calc(100vh - 260px);min-height:420px;overflow:auto;display:flex;flex-direction:column;gap:2px}
-.fe{display:grid;grid-template-columns:62px 118px 1fr;gap:8px;padding:4px 6px;border-radius:4px}
+.fe{display:grid;grid-template-columns:62px 104px 1fr;gap:8px;padding:5px 6px;border-radius:4px}
 .fe:nth-child(odd){background:#FAFBFC}
-.fe .c{color:var(--blue);font-weight:600}
-.fe.ERROR{background:var(--err2)}.fe.ERROR .c{color:var(--err)}
-.fe.WARN{background:var(--warn2)}.fe.WARN .c{color:var(--warn)}
+.fe .c{font-weight:700}.fe.AssetCreated .c{color:var(--ok)}.fe.AssetUpdated .c{color:var(--blue)}.fe.AssetDeleted .c{color:var(--err)}
 .mut{color:var(--mut)}.small{font-size:12px}
 .tip{font-size:12px;color:var(--mut);background:#F6F7F9;border:1px dashed var(--line);border-radius:8px;padding:8px 10px}
 code{font-family:var(--mono);font-size:12px}
@@ -58,7 +56,7 @@ code{font-family:var(--mono);font-size:12px}
 <body>
 <header>
 <div><h1>Asset platform prototype</h1><p>Real Spring Boot Asset API, direct upload to S3-compatible storage, journal → Kafka → consumers. Open-source stand-ins for AEM.</p></div>
-<div class="metrics" id="metrics"></div>
+<a class="hlink" href="/swagger-ui.html" target="_blank" rel="noopener">API docs (Swagger)</a>
 </header>
 
 <div class="wrap">
@@ -71,9 +69,8 @@ code{font-family:var(--mono);font-size:12px}
     <label>Title *<input id="title" placeholder="e.g. Red running shoe photo"></label>
     <label>Product *<input id="product" placeholder="e.g. RS-500"></label>
     <label>Confidentiality *<select id="conf"><option value="">Choose…</option><option>Public</option><option>Internal</option><option>Confidential</option></select></label>
-    <label>Owner app<select id="owner"><option>product-app</option><option>brand-app</option></select></label>
    </div>
-   <div class="row"><button class="pri" id="upload">Upload</button><span class="mut small">Folder: /content/dam/<span id="folderName">product</span></span></div>
+   <div class="row"><button class="pri" id="upload">Upload</button><span class="mut small">Folder: /content/dam/assets · same file name = new version</span></div>
    <div class="steps" id="steps"></div>
    <div id="upMsg"></div>
   </section>
@@ -92,17 +89,18 @@ code{font-family:var(--mono);font-size:12px}
   </section>
 
   <section class="card">
-   <h2>4 · Asset, versions and changes</h2>
-   <div id="detail"><p class="mut">Upload an asset or pick a search result.</p></div>
+   <h2>4 · Assets</h2>
+   <div class="alist" id="alist"><p class="mut">No assets yet. Upload one in card 1.</p></div>
+   <div id="detail"></div>
   </section>
  </div>
 </div>
 
 <div class="col">
  <section class="card">
-  <h2>Live activity (from the running services)</h2>
-  <div class="row"><label class="row" style="flex-direction:row;gap:6px;color:var(--ink);font-size:13px"><input type="checkbox" id="fail" style="width:auto"> Simulate product app outage (retry → dead letter queue)</label></div>
-  <div class="tip">Kafka outage demo: run <code>docker compose stop kafka</code>, make a change (e.g. add a tag, or upload the same file again), watch the lag grow, then <code>docker compose start kafka</code> and watch the backlog replay.</div>
+  <div class="hrow"><h2>Asset events (demo view)</h2><span class="kstat" id="kstat">Kafka: …</span></div>
+  <div class="small mut">The business events other apps receive from Kafka.</div>
+  <div class="tip">Kafka outage demo: run <code>docker compose stop kafka</code>, add a tag, see the event waiting, then <code>docker compose start kafka</code> and the event arrives.</div>
   <div class="feed" id="feed"></div>
  </section>
 </div>
@@ -124,15 +122,13 @@ let selected=null;
 const STEPS=['Asset API: rules + signed URL','Browser → storage (direct PUT)','Asset API: complete'];
 function steps(run=-1,done=-1,fail=-1){$('steps').innerHTML=STEPS.map((s,i)=>`<div class="st ${i===fail?'fail':i<=done?'done':i===run?'run':''}"><b>${i+1}</b>${s}</div>`).join('')}
 steps();
-$('owner').onchange=()=>$('folderName').textContent=$('owner').value.replace('-app','');
 async function directPut(ticket,file){
   const r=await fetch(ticket.uploadUrl,{method:'PUT',headers:ticket.headers,body:file});
   if(!r.ok)throw new Error('Storage upload failed: HTTP '+r.status)}
 $('upload').onclick=async()=>{
   const file=$('file').files[0];$('upMsg').innerHTML='';
   if(!file){$('upMsg').innerHTML='<div class="msg err">Choose a file first.</div>';return}
-  const owner=$('owner').value;
-  const body={fileName:file.name,fileSize:file.size,mimeType:file.type||'application/octet-stream',folder:owner.replace('-app',''),ownerApp:owner,
+  const body={fileName:file.name,fileSize:file.size,mimeType:file.type||'application/octet-stream',
     metadata:{title:$('title').value.trim(),product:$('product').value.trim(),confidentiality:$('conf').value}};
   steps(0);
   try{
@@ -143,7 +139,7 @@ $('upload').onclick=async()=>{
     $('upMsg').innerHTML=t.newVersionOfExisting
       ?`<div class="msg ok">Same name already exists: stored as <b>new version v${a.currentVersion}</b> of existing asset <b>${esc(a.id.slice(0,8))}…</b> (same asset ID). The file went straight to storage, not through the API.</div>`
       :`<div class="msg ok">Asset created: <b>${esc(a.id.slice(0,8))}…</b> v1. The file went straight to storage, not through the API.</div>`;
-    selected=a.id;renderDetail();if(!t.newVersionOfExisting)loadSuggestions(a.id);
+    selected=a.id;refresh();if(!t.newVersionOfExisting)loadSuggestions(a.id);
   }catch(e){steps(-1,-1,0);$('upMsg').innerHTML=`<div class="msg err"><b>Rejected (400).</b><br>${esc(e.message).replace(/; /g,'<br>')}</div>`}
 };
 
@@ -167,7 +163,7 @@ function drawAI(){
   $('aOk').onclick=async()=>{sync();
     try{const a=await api('PUT',`/api/assets/${d.id}/metadata`,{title:d.title,description:d.desc,tags:d.tags.map(t=>t[0]),approvedBy:'product-owner',editedByUser:d.edited});
       $('ai').innerHTML=`<div class="msg ok"><b>Approved.</b> Metadata saved. An AssetUpdated event follows.</div><div class="row" style="gap:4px">${a.tags.map(t=>`<span class="chip">${esc(t)}</span>`).join('')}</div>`;
-      draft=null;renderDetail()}catch(e){alert(e.message)}}}
+      draft=null;refresh()}catch(e){alert(e.message)}}}
 
 /* ---------- 3. natural-language search ---------- */
 $('sf').onsubmit=async e=>{e.preventDefault();
@@ -178,41 +174,47 @@ $('sf').onsubmit=async e=>{e.preventDefault();
   (r.hits.length?r.hits.map((h,i)=>`<button class="res ${i===0?'best':''}" data-id="${h.asset.id}"><div class="row" style="justify-content:space-between"><span class="t">${esc(h.asset.title||h.asset.fileName)}</span><span class="badge">v${h.asset.currentVersion}</span></div>
    <div class="small mut">${esc(h.asset.fileName)} · v${h.asset.currentVersion} · ${h.score}% match · updated ${fmt(h.asset.updatedAt)}</div>
    <div class="row" style="gap:4px;margin-top:3px">${h.asset.tags.map(t=>`<span class="chip">${esc(t)}</span>`).join('')}</div></button>`).join(''):'<p class="mut">No matching assets.</p>')};
-$('results').onclick=e=>{const b=e.target.closest('.res');if(b){selected=b.dataset.id;renderDetail()}};
+$('results').onclick=e=>{const b=e.target.closest('.res');if(b){selected=b.dataset.id;refresh()}};
 
-/* ---------- 4. asset detail: versions, tags, delete ---------- */
+/* ---------- 4. all assets + details of the selected one ---------- */
+async function renderList(){
+  const list=await api('GET','/api/assets');
+  $('alist').innerHTML=list.length?list.map(a=>`<button class="res ${a.id===selected?'sel':''}" data-id="${a.id}"><div class="row" style="justify-content:space-between"><span class="t">${esc(a.title||a.fileName)}</span><span class="badge">v${a.currentVersion}</span></div>
+   <div class="small mut">${esc(a.fileName)} · updated ${fmt(a.updatedAt)}</div>
+   ${a.tags.length?`<div class="row" style="gap:4px;margin-top:3px">${a.tags.map(t=>`<span class="chip">${esc(t)}</span>`).join('')}</div>`:''}</button>`).join(''):'<p class="mut">No assets yet. Upload one in card 1.</p>'}
+$('alist').onclick=e=>{const b=e.target.closest('.res');if(b){selected=b.dataset.id;refresh()}};
+async function refresh(){await renderList();await renderDetail()}
 async function renderDetail(){
-  if(!selected)return;
-  let a;try{a=await api('GET','/api/assets/'+selected)}catch(e){$('detail').innerHTML='<p class="mut">Asset no longer exists.</p>';return}
-  $('detail').innerHTML=`<div class="row" style="justify-content:space-between"><b>${esc(a.title||a.fileName)}</b><span class="badge">current v${a.currentVersion}</span></div>
-  <div class="small mut">${esc(a.id)}<br>${esc(a.path)} · owner ${esc(a.ownerApp)}</div>
+  if(!selected){$('detail').innerHTML='';return}
+  let a;try{a=await api('GET','/api/assets/'+selected)}catch(e){selected=null;$('detail').innerHTML='<p class="mut">Asset no longer exists.</p>';return}
+  $('detail').innerHTML=`<hr style="border:0;border-top:1px solid var(--line);margin:4px 0 8px"><div class="row" style="justify-content:space-between"><b>${esc(a.title||a.fileName)}</b><span class="badge">current v${a.currentVersion}</span></div>
+  <div class="small mut">${esc(a.id)}<br>${esc(a.path)}</div>
   <div class="row" style="gap:4px">${a.tags.map(t=>`<span class="chip">${esc(t)}</span>`).join('')}</div>
   ${a.downloadUrl?`<a class="small" href="${esc(a.downloadUrl)}" target="_blank" rel="noopener">Download current version (signed URL)</a>`:''}
   <div class="row"><input id="tagIn" placeholder="add a tag" style="flex:1"><button id="tagAdd">Add tag</button><button class="danger" id="del">Delete</button></div>
   <div class="small mut">New version: upload a file with the same name (${esc(a.fileName)}) in card 1.</div>
   <div id="vMsg"></div>
-  <div><b class="small">Version history</b>${a.versions.map((v,i)=>`<div class="ver ${i===0?'cur':''}"><b>v${v.version}</b>${i===0?' (current)':''} · ${fmt(v.createdAt)} · ${esc(v.createdBy)} · ${(v.sizeBytes/1048576).toFixed(2)} MB<br><span class="mut">${esc(v.comment)}</span></div>`).join('')}</div>`;
+  <div><b class="small">Version history</b>${a.versions.map((v,i)=>`<div class="ver ${i===0?'cur':''}"><b>v${v.version}</b>${i===0?' (current)':''} · ${fmt(v.createdAt)} · ${(v.sizeBytes/1048576).toFixed(2)} MB<br><span class="mut">${esc(v.comment)}</span></div>`).join('')}</div>`;
   $('tagAdd').onclick=async()=>{const t=$('tagIn').value.trim().toLowerCase();if(!t)return;
-    try{await api('PATCH','/api/assets/'+a.id,{addTags:[t]});renderDetail()}catch(e){$('vMsg').innerHTML=`<div class="msg err">${esc(e.message)}</div>`}};
-  $('del').onclick=async()=>{if(!confirm('Delete this asset and all versions?'))return;await api('DELETE',`/api/assets/${a.id}?requestedBy=${encodeURIComponent(a.ownerApp)}`);selected=null;$('detail').innerHTML='<p class="mut">Deleted. An AssetDeleted event follows.</p>'};
+    try{await api('PATCH','/api/assets/'+a.id,{addTags:[t]});refresh()}catch(e){$('vMsg').innerHTML=`<div class="msg err">${esc(e.message)}</div>`}};
+  $('del').onclick=async()=>{if(!confirm('Delete this asset and all versions?'))return;await api('DELETE',`/api/assets/${a.id}`);selected=null;await renderList();$('detail').innerHTML='<p class="mut">Deleted. An AssetDeleted event follows.</p>'};
 }
 
-/* ---------- live activity + status ---------- */
+/* ---------- business events + Kafka status ---------- */
 let after=0;
 async function poll(){
   try{
-    const items=await api('GET','/api/ops/activity?after='+after);
+    const items=await api('GET','/api/ops/events?after='+after);
     if(items.length){after=items[items.length-1].seq;
       const feed=$('feed');const atBottom=feed.scrollTop+feed.clientHeight>=feed.scrollHeight-20;
-      feed.insertAdjacentHTML('beforeend',items.map(e=>`<div class="fe ${e.status}"><span class="mut">${new Date(e.at).toTimeString().slice(0,8)}</span><span class="c">${esc(e.component)}</span><span>${esc(e.message)}</span></div>`).join(''));
+      feed.insertAdjacentHTML('beforeend',items.map(e=>`<div class="fe ${esc(e.type)}"><span class="mut">${new Date(e.at).toTimeString().slice(0,8)}</span><span class="c">${esc(e.type)}</span><span>${esc(e.fileName)}${e.detail?' · '+esc(e.detail):''}</span></div>`).join(''));
       if(atBottom)feed.scrollTop=feed.scrollHeight}
-    const s=await api('GET','/api/ops/status');
-    const m=[['Journal position',s.journalPosition],['Saved position',s.savedPosition,s.lag>0?'warnm':''],['Event lag',s.lag,s.lag>0?'warnm':''],['Kafka',s.kafkaReachable?'UP':'DOWN',s.kafkaReachable?'':'bad'],['Product app',s.productAppFailing?'FAILING':'OK',s.productAppFailing?'bad':'']];
-    $('metrics').innerHTML=m.map(([k,v,c])=>`<div class="m ${c||''}"><span>${k}</span><b>${esc(v)}</b></div>`).join('');
-    $('fail').checked=s.productAppFailing;
-  }catch(e){$('metrics').innerHTML='<div class="m bad"><span>Asset API</span><b>OFFLINE</b></div>'}
+    const s=await api('GET','/api/ops/status');const k=$('kstat');
+    k.textContent=`Kafka: ${s.kafkaReachable?'UP':'DOWN'} · ${s.eventsWaiting} event${s.eventsWaiting===1?'':'s'} waiting`;
+    k.className='kstat'+(!s.kafkaReachable||s.eventsWaiting>0?' bad':'');
+  }catch(e){$('kstat').textContent='Asset API offline';$('kstat').className='kstat bad'}
   setTimeout(poll,1000)}
-$('fail').onchange=e=>api('POST','/api/ops/product-app/failing',{failing:e.target.checked});
+renderList();
 poll();
 }
 </script>

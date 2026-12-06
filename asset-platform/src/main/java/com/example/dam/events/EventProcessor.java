@@ -58,8 +58,19 @@ public class EventProcessor {
         event.put("occurredAt", data.path("occurredAt").asText());
         event.put("sourcePosition", raw.path("position").asLong());
         var r = kafka.send(businessTopic, record.key(), json.writeValueAsString(event)).get(6, TimeUnit.SECONDS);
+        String path = data.path("path").asText();
+        activity.event(businessType, record.key(), path.substring(path.lastIndexOf('/') + 1), detail(rawType, raw.path("version").asInt()));
         activity.ok("Kafka business", businessType + " for " + shortId(record.key()) + " v" + raw.path("version").asInt()
                 + " (partition " + r.getRecordMetadata().partition() + ", offset " + r.getRecordMetadata().offset() + ")");
+    }
+
+    private static String detail(String rawType, int version) {
+        return switch (rawType) {
+            case "asset.created" -> "v1";
+            case "asset.updated" -> "new version v" + version;
+            case "asset.metadata_updated" -> "metadata changed";
+            default -> "";
+        };
     }
 
     static String shortId(String id) { return id == null ? "" : id.substring(0, Math.min(8, id.length())); }

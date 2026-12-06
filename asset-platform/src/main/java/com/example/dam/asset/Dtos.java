@@ -12,7 +12,7 @@ public final class Dtos {
     private Dtos() {}
 
     public record InitiateUploadRequest(@NotBlank String fileName, @Positive long fileSize, String mimeType,
-                                        @NotBlank String folder, @NotBlank String ownerApp, Map<String, String> metadata) {}
+                                        Map<String, String> metadata) {}
 
     public record UploadTicket(UUID assetId, int version, boolean newVersionOfExisting, String uploadUrl, String method, Map<String, String> headers,
                                String completeUrl, String note) {}
@@ -22,9 +22,9 @@ public final class Dtos {
 
     public record PatchAssetRequest(List<String> addTags) {}
 
-    public record VersionView(int version, long sizeBytes, String comment, String createdBy, Instant createdAt) {}
+    public record VersionView(int version, long sizeBytes, String comment, Instant createdAt) {}
 
     public record AssetView(UUID id, String path, String fileName, String mimeType, String title, String description,
                             String product, String confidentiality, List<String> tags, int currentVersion,
-                            String ownerApp, Instant updatedAt, List<VersionView> versions, String downloadUrl) {}
+                            Instant updatedAt, List<VersionView> versions, String downloadUrl) {}
 }

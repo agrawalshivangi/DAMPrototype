@@ -25,18 +25,16 @@ public class Asset {
     private String confidentiality;
     @Column(length = 2000) private String tags = "";
     private int currentVersion;
-    private String ownerApp;
     private Instant createdAt;
     private Instant updatedAt;
 
     protected Asset() {}
 
-    public Asset(String fileName, String folder, String mimeType, String ownerApp) {
+    public Asset(String fileName, String folder, String mimeType) {
         this.id = UUID.randomUUID();
         this.fileName = fileName;
         this.folder = folder;
         this.mimeType = mimeType;
-        this.ownerApp = ownerApp;
         this.createdAt = this.updatedAt = Instant.now();
     }
 
@@ -62,7 +60,6 @@ public class Asset {
     public boolean isStored() { return currentVersion > 0; }
     public int getCurrentVersion() { return currentVersion; }
     public void setCurrentVersion(int currentVersion) { this.currentVersion = currentVersion; }
-    public String getOwnerApp() { return ownerApp; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 }

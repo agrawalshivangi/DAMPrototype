@@ -19,6 +19,9 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class AssetService {
+    /** One folder for the prototype. Same folder + same file name = new version of the existing asset. */
+    public static final String FOLDER = "assets";
+
     private final AssetRepository assets;
     private final AssetVersionRepository versions;
     private final BusinessRules rules;
@@ -44,16 +47,13 @@ public class AssetService {
      */
     @Transactional
     public UploadTicket initiateUpload(InitiateUploadRequest req) {
-        Asset existing = assets.findByFolderAndFileName(req.folder(), req.fileName()).orElse(null);
+        Asset existing = assets.findByFolderAndFileName(FOLDER, req.fileName()).orElse(null);
         if (existing != null && !existing.isStored()) { // an earlier first upload never completed: start again
             discard(existing);
             existing = null;
         }
         boolean newVersion = existing != null;
         List<String> errors = rules.check(req.fileName(), req.fileSize(), req.metadata(), !newVersion);
-        if (newVersion && !existing.getOwnerApp().equals(req.ownerApp())) {
-            errors.add("Only the owning app (" + existing.getOwnerApp() + ") can add versions to " + existing.path());
-        }
         if (!errors.isEmpty()) {
             activity.error("Asset API", "Rejected " + req.fileName() + ": " + String.join("; ", errors));
             throw new ValidationFailedException(errors);
@@ -63,9 +63,9 @@ public class AssetService {
                     .mapToInt(AssetVersion::getVersionNumber).max().orElse(0) + 1;
             activity.ok("Asset API", "Business rules passed. " + req.fileName() + " already exists: this upload becomes v" + next
                     + " of asset " + existing.getId().toString().substring(0, 8));
-            return ticket(existing, next, true, req.fileSize(), "New version", req.ownerApp());
+            return ticket(existing, next, true, req.fileSize(), "New version");
         }
-        Asset a = new Asset(req.fileName(), req.folder(), mime(req.mimeType()), req.ownerApp());
+        Asset a = new Asset(req.fileName(), FOLDER, mime(req.mimeType()));
         Map<String, String> m = req.metadata();
         a.setTitle(m.get("title"));
         a.setProduct(m.get("product"));
@@ -73,12 +73,12 @@ public class AssetService {
         a.setDescription(m.getOrDefault("description", ""));
         assets.save(a);
         activity.ok("Asset API", "Business rules passed for " + req.fileName() + " (" + mb(req.fileSize()) + ")");
-        return ticket(a, 1, false, req.fileSize(), "Initial upload", req.ownerApp());
+        return ticket(a, 1, false, req.fileSize(), "Initial upload");
     }
 
-    private UploadTicket ticket(Asset a, int version, boolean newVersion, long size, String comment, String by) {
+    private UploadTicket ticket(Asset a, int version, boolean newVersion, long size, String comment) {
         String key = a.getId() + "/v" + version + "/" + a.getFileName();
-        versions.save(new AssetVersion(a.getId(), version, key, size, comment, by));
+        versions.save(new AssetVersion(a.getId(), version, key, size, comment));
         String url = storage.uploadUrl(key, a.getMimeType());
         activity.ok("Asset API", "Signed upload URL issued for " + a.getFileName() + " v" + version + " (client uploads directly to storage)");
         return new UploadTicket(a.getId(), version, newVersion, url, "PUT", Map.of("Content-Type", a.getMimeType()),
@@ -167,11 +167,8 @@ public class AssetService {
     }
 
     @Transactional
-    public void delete(UUID assetId, String requestedBy) {
+    public void delete(UUID assetId) {
         Asset a = find(assetId);
-        if (!a.getOwnerApp().equals(requestedBy)) {
-            throw new ValidationFailedException(List.of("Only the owning app (" + a.getOwnerApp() + ") can delete this asset"));
-        }
         journal.record("asset.deleted", a);
         for (AssetVersion v : versions.findByAssetIdOrderByVersionNumberDesc(assetId)) storage.delete(v.getStorageKey());
         versions.deleteByAssetId(assetId);
@@ -197,9 +194,9 @@ public class AssetService {
                 .filter(v -> v.getState() == AssetVersion.State.STORED).toList();
         String download = vs.isEmpty() ? null : storage.downloadUrl(vs.get(0).getStorageKey());
         return new AssetView(a.getId(), a.path(), a.getFileName(), a.getMimeType(), a.getTitle(), a.getDescription(),
-                a.getProduct(), a.getConfidentiality(), a.tagList(), a.getCurrentVersion(), a.getOwnerApp(),
+                a.getProduct(), a.getConfidentiality(), a.tagList(), a.getCurrentVersion(),
                 a.getUpdatedAt(), vs.stream().map(v -> new VersionView(v.getVersionNumber(), v.getSizeBytes(), v.getComment(),
-                v.getCreatedBy(), v.getCreatedAt())).toList(), download);
+                v.getCreatedAt())).toList(), download);
     }
 
     private static String mime(String m) { return m == null || m.isBlank() ? "application/octet-stream" : m; }

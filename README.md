@@ -20,7 +20,7 @@ cd asset-platform
 ./mvnw spring-boot:run                   # Windows: mvnw.cmd spring-boot:run
 ```
 
-Open http://localhost:8080. The first start downloads Maven dependencies, so it takes a few minutes.
+Open http://localhost:8080. API docs (Swagger UI): http://localhost:8080/swagger-ui.html. The first start downloads Maven dependencies, so it takes a few minutes.
 
 To stop: `Ctrl+C`, then `docker compose down` (add `-v` to clear the data).
 
@@ -65,33 +65,42 @@ App / UI ──► Asset API ──► rules ──► signed URL ──► App 
 
 ## API
 
+Live and clickable in Swagger UI at http://localhost:8080/swagger-ui.html ("Try it out" calls the running API).
+
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/api/assets/uploads` | Check rules and return a signed upload URL. Same folder and file name as an existing asset = next version of that asset (same asset ID) |
+| POST | `/api/assets/uploads` | Check rules and return a signed upload URL. Same file name as an existing asset (in `/content/dam/assets`) = next version of that asset (same asset ID) |
 | POST | `/api/assets/{id}/versions/{v}/complete` | Confirm the file is in storage; asset or new version becomes current; event. If a check fails here, the file (and a new asset) is deleted |
 | GET | `/api/assets`, `/api/assets/{id}` | List and fetch, with a signed download URL |
 | GET | `/api/assets/{id}/suggestions` | AI title, description and tags (simulated) |
 | PUT | `/api/assets/{id}/metadata` | Person approves or edits the suggestion |
 | PATCH | `/api/assets/{id}` | Add tags |
-| DELETE | `/api/assets/{id}?requestedBy=` | Delete (owner app only) |
+| DELETE | `/api/assets/{id}` | Delete with all versions |
 | POST | `/api/search` | Natural-language search |
-| GET | `/api/ops/status`, `/api/ops/activity` | Journal and saved position, lag, dead letters, activity feed |
+| GET | `/api/ops/status`, `/api/ops/events` | Demo / ops: journal and saved position, events waiting, Kafka reachable; business events for the demo view |
+| POST | `/api/ops/product-app/failing` | Demo / ops: make the product app consumer fail, to show retries and the dead letter topic |
 
 ## Demo script (about 5 minutes)
 
-1. **Upload.** Choose an image, fill in the title and product, leave Confidentiality empty, then Upload. The upload is rejected by the business rules (400). Pick Confidentiality and upload again. Watch three steps: rules and signed URL, direct upload to storage, complete. The feed shows `AssetCreated` reaching the product app and the search index.
+Start from empty data: `docker compose down -v` then `docker compose up -d`.
+
+
+1. **Upload.** Choose an image, fill in the title and product, leave Confidentiality empty, then Upload. The upload is rejected by the business rules (400). Pick Confidentiality and upload again. Watch three steps: rules and signed URL, direct upload to storage, complete. The asset appears in card 4 and `AssetCreated` appears in the events panel.
 2. **AI suggestion.** Edit the suggested tags and Approve. The metadata is saved and `AssetUpdated` follows.
 3. **Search.** Try `latest running shoe campaign images`. Open "Equivalent AEM QueryBuilder query".
 4. **New version.** Upload a file with the same name again (as in AEM). It becomes v2 of the same asset, with the same asset ID. History keeps v1 and v2, and `AssetUpdated` uses the same key, so it lands on the same partition.
-5. **Kafka outage.** Run `docker compose stop kafka`, then add a tag in card 4. The change is saved, the lag grows, and the saved position does not move. Run `docker compose start kafka` and the backlog is replayed in order.
-6. **Consumer fails.** Tick "Simulate product app outage" and make a change. The product app retries, then the message goes to the dead letter topic. The search index is not affected.
+5. **Kafka outage.** Run `docker compose stop kafka`, then add a tag in card 4. The change is saved and the events panel shows `Kafka: DOWN · 1 event waiting`. Run `docker compose start kafka`: the event arrives and it shows `UP · 0 events waiting`.
+
+If asked about a failing consumer: the product app retries twice, then the message goes to the dead letter topic `assets.business.DLT` (`consumers/ConsumerConfig`). It can be triggered with `POST /api/ops/product-app/failing` in Swagger UI.
 
 ## What is simulated
 
 - **AI metadata suggestion:** keyword rules, not a model. In the target design this is AEM Smart Tags, and a person always approves.
 - **Natural-language search:** synonyms and simple filters, not a semantic model.
-- **Product app outage:** a switch in the UI.
+- **Product app outage:** a demo endpoint (`/api/ops/product-app/failing`).
+- **Events panel:** a demo view of the business events; step-by-step details go to the application log only.
 - There is no status lifecycle (no draft or released): once uploaded, an asset is an asset. A file that fails a check is deleted.
+- One folder (`/content/dam/assets`) and no owner app, to keep the demo simple.
 - Security and authentication are left out.
 
 Sample data is for demonstration only. Built with AI assistance.
