@@ -58,10 +58,11 @@ App / UI ──► Asset API ──► rules ──► signed URL ──► App 
 | `storage/BlobStorage` | Signed upload and download URLs, size check |
 | `events/Journal`, `JournalProducer` | Journal and producer. Position is saved only after Kafka confirms (at-least-once) |
 | `events/EventProcessor` | Raw → business events |
-| `consumers/ProductAppConsumer` | Example consumer with retries and a dead letter topic |
+| `consumers/ProductAppConsumer`, `ConsumerConfig` | Example consumer; on failure: retry twice, then the dead letter topic |
 | `consumers/SearchIndexConsumer`, `DeadLetterMonitor` | Second consumer, and an alert on dead letters |
 | `ai/KeywordMetadataSuggester` | Simulated AI suggestion |
-| `search/NaturalLanguageSearch` | Simulated natural-language search |
+| `search/NaturalLanguageSearch` | Simulated natural-language search (ignores spaces, matches partial words) |
+| `activity/EventFeed`, `OpsController` | Demo view only: the business events panel and the Kafka status line |
 
 ## API
 
@@ -78,27 +79,25 @@ Live and clickable in Swagger UI at http://localhost:8080/swagger-ui.html ("Try 
 | DELETE | `/api/assets/{id}` | Delete with all versions |
 | POST | `/api/search` | Natural-language search |
 | GET | `/api/ops/status`, `/api/ops/events` | Demo / ops: journal and saved position, events waiting, Kafka reachable; business events for the demo view |
-| POST | `/api/ops/product-app/failing` | Demo / ops: make the product app consumer fail, to show retries and the dead letter topic |
 
 ## Demo script (about 5 minutes)
 
 Start from empty data: `docker compose down -v` then `docker compose up -d`.
 
 
-1. **Upload.** Choose an image, fill in the title and product, leave Confidentiality empty, then Upload. The upload is rejected by the business rules (400). Pick Confidentiality and upload again. Watch three steps: rules and signed URL, direct upload to storage, complete. The asset appears in card 4 and `AssetCreated` appears in the events panel.
+1. **Upload.** Choose an image, fill in the title and product, leave Confidentiality empty, then Upload. The upload is rejected by the business rules (400). Pick Confidentiality and upload again. The upload trace shows the three real calls: `POST` to the Asset API (:8080) returns the asset ID and a signed URL, `PUT` sends the file straight to storage (:9090), `POST .../complete` makes it live. Tick "Step by step" to pause after each call and expand "Request / response" to show the JSON. The asset appears in card 4 and `AssetCreated` appears in the events panel.
 2. **AI suggestion.** Edit the suggested tags and Approve. The metadata is saved and `AssetUpdated` follows.
-3. **Search.** Try `latest running shoe campaign images`. Open "Equivalent AEM QueryBuilder query".
+3. **Search.** Try `latest running shoe campaign images`, or `blacklogo` to find `black_logo.png` (spaces ignored). Open "Equivalent AEM QueryBuilder query".
 4. **New version.** Upload a file with the same name again (as in AEM). It becomes v2 of the same asset, with the same asset ID. History keeps v1 and v2, and `AssetUpdated` uses the same key, so it lands on the same partition.
 5. **Kafka outage.** Run `docker compose stop kafka`, then add a tag in card 4. The change is saved and the events panel shows `Kafka: DOWN · 1 event waiting`. Run `docker compose start kafka`: the event arrives and it shows `UP · 0 events waiting`.
 
-If asked about a failing consumer: the product app retries twice, then the message goes to the dead letter topic `assets.business.DLT` (`consumers/ConsumerConfig`). It can be triggered with `POST /api/ops/product-app/failing` in Swagger UI.
+If asked about a failing consumer: the product app retries twice, then the message goes to the dead letter topic `assets.business.DLT` (`consumers/ConsumerConfig`).
 
 ## What is simulated
 
 - **AI metadata suggestion:** keyword rules, not a model. In the target design this is AEM Smart Tags, and a person always approves.
 - **Natural-language search:** synonyms and simple filters, not a semantic model.
-- **Product app outage:** a demo endpoint (`/api/ops/product-app/failing`).
-- **Events panel:** a demo view of the business events; step-by-step details go to the application log only.
+- **Events panel and upload trace:** demo views only; step-by-step details go to the application log.
 - There is no status lifecycle (no draft or released): once uploaded, an asset is an asset. A file that fails a check is deleted.
 - One folder (`/content/dam/assets`) and no owner app, to keep the demo simple.
 - Security and authentication are left out.

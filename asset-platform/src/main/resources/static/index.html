@@ -33,6 +33,15 @@ label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mut)
 .st{border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:12px;color:var(--mut)}
 .st b{display:block;color:var(--ink)}
 .st.run{border-color:var(--blue);background:var(--blue2)}.st.done{border-color:var(--ok);background:var(--ok2)}.st.fail{border-color:var(--err);background:var(--err2)}
+.trace{display:flex;flex-direction:column;gap:6px}
+.call{border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:12px;background:#FBFCFD}
+.call.bad{border-color:var(--err);background:var(--err2)}.call.skip{opacity:.5}
+.call .hd{display:flex;justify-content:space-between;gap:8px;font-family:var(--mono)}
+.call .m{font-weight:700;color:var(--blue)}.call.bad .m{color:var(--err)}
+.port{font-weight:700;padding:0 3px;border-radius:3px}.p8080{background:var(--blue2);color:var(--blue)}.p9090{background:var(--warn2);color:var(--warn)}
+.call .aem{color:var(--mut);margin:2px 0}.call ul{margin:3px 0 0;padding-left:16px}
+.call details{margin-top:4px}.call pre{max-height:180px;overflow:auto;font-size:11px;word-break:break-all}
+.grid2>*{min-width:0}.call .hd span:first-child{word-break:break-all}.call .hd span:last-child{white-space:nowrap}
 .msg{border-radius:6px;padding:7px 10px;font-size:13px}
 .msg.ok{background:var(--ok2);color:var(--ok)}.msg.err{background:var(--err2);color:var(--err)}.msg.ai{background:var(--warn2);color:var(--warn)}
 .chip{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:2px 9px;font-size:12px;background:var(--blue2);color:var(--blue)}
@@ -71,7 +80,9 @@ code{font-family:var(--mono);font-size:12px}
     <label>Confidentiality *<select id="conf"><option value="">Choose…</option><option>Public</option><option>Internal</option><option>Confidential</option></select></label>
    </div>
    <div class="row"><button class="pri" id="upload">Upload</button><span class="mut small">Folder: /content/dam/assets · same file name = new version</span></div>
+   <label class="row" style="flex-direction:row;gap:6px;color:var(--ink);font-size:13px"><input type="checkbox" id="slow" style="width:auto"> Step by step (pause after each call)</label>
    <div class="steps" id="steps"></div>
+   <div class="trace" id="trace"></div>
    <div id="upMsg"></div>
   </section>
 
@@ -118,29 +129,68 @@ async function api(method,url,body){
   return data}
 let selected=null;
 
-/* ---------- 1. upload: rules + signed URL → direct PUT → complete ---------- */
+/* ---------- 1. upload: the 3 calls of direct binary upload, shown as a trace ---------- */
 const STEPS=['Asset API: rules + signed URL','Browser → storage (direct PUT)','Asset API: complete'];
+const AEM=['AEM equivalent: initiateUpload','AEM equivalent: binary upload to blob storage','AEM equivalent: completeUpload'];
 function steps(run=-1,done=-1,fail=-1){$('steps').innerHTML=STEPS.map((s,i)=>`<div class="st ${i===fail?'fail':i<=done?'done':i===run?'run':''}"><b>${i+1}</b>${s}</div>`).join('')}
 steps();
-async function directPut(ticket,file){
-  const r=await fetch(ticket.uploadUrl,{method:'PUT',headers:ticket.headers,body:file});
-  if(!r.ok)throw new Error('Storage upload failed: HTTP '+r.status)}
+const json=o=>esc(JSON.stringify(o,null,2));
+const portOf=u=>new URL(u,location.href).port;
+const showUrl=u=>{const x=new URL(u,location.href);return `${x.hostname}:<span class="port p${x.port}">${x.port}</span>${esc(x.pathname)}${x.search?'?…':''}`};
+function signedUrlInfo(u){const q=new URL(u).searchParams;return `expires in ${Math.round(q.get('X-Amz-Expires')/60)} min · signature ${esc((q.get('X-Amz-Signature')||'').slice(0,10))}…`}
+const calls=[];
+function drawTrace(){
+  $('trace').innerHTML=calls.map((c,i)=>`<div class="call ${c.bad?'bad':''} ${c.skip?'skip':''}">
+    <div class="hd"><span><b>${i+1}</b> <span class="m">${c.method}</span> ${c.skip?'':showUrl(c.url)}</span><span>${c.skip?'not run':`${c.status} · ${c.ms} ms`}</span></div>
+    <div class="aem">${AEM[i]}${c.note?' · '+c.note:''}</div>
+    ${c.points&&c.points.length?`<ul>${c.points.map(p=>`<li>${p}</li>`).join('')}</ul>`:''}
+    ${c.skip?'':`<details><summary>Request / response</summary><pre>${c.req}</pre><pre>${c.res}</pre></details>`}</div>`).join('')}
+function pause(){if(!$('slow').checked)return Promise.resolve();
+  return new Promise(res=>{$('upMsg').innerHTML='<div class="row"><button class="pri" id="nextBtn">Next call →</button><span class="mut small">Paused so you can explain this step.</span></div>';$('nextBtn').onclick=()=>{$('upMsg').innerHTML='';res()}})}
+async function timed(fn){const t=performance.now();const r=await fn();return [r,Math.round(performance.now()-t)]}
 $('upload').onclick=async()=>{
-  const file=$('file').files[0];$('upMsg').innerHTML='';
+  const file=$('file').files[0];$('upMsg').innerHTML='';calls.length=0;drawTrace();
   if(!file){$('upMsg').innerHTML='<div class="msg err">Choose a file first.</div>';return}
   const body={fileName:file.name,fileSize:file.size,mimeType:file.type||'application/octet-stream',
     metadata:{title:$('title').value.trim(),product:$('product').value.trim(),confidentiality:$('conf').value}};
   steps(0);
-  try{
-    const t=await api('POST','/api/assets/uploads',body);
-    steps(1,0);await directPut(t,file);
-    steps(2,1);const a=await api('POST',t.completeUrl);
-    steps(-1,2);
-    $('upMsg').innerHTML=t.newVersionOfExisting
-      ?`<div class="msg ok">Same name already exists: stored as <b>new version v${a.currentVersion}</b> of existing asset <b>${esc(a.id.slice(0,8))}…</b> (same asset ID). The file went straight to storage, not through the API.</div>`
-      :`<div class="msg ok">Asset created: <b>${esc(a.id.slice(0,8))}…</b> v1. The file went straight to storage, not through the API.</div>`;
-    selected=a.id;refresh();if(!t.newVersionOfExisting)loadSuggestions(a.id);
-  }catch(e){steps(-1,-1,0);$('upMsg').innerHTML=`<div class="msg err"><b>Rejected (400).</b><br>${esc(e.message).replace(/; /g,'<br>')}</div>`}
+  // call 1: details + metadata only, no file
+  const url1='/api/assets/uploads';
+  const [r1,ms1]=await timed(()=>fetch(url1,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}));
+  const d1=await r1.json();
+  const c1={method:'POST',url:url1,status:r1.status,ms:ms1,req:'POST '+url1+'\n'+json(body),res:r1.status+'\n'+json(d1)};
+  calls.push(c1);
+  if(!r1.ok){c1.bad=true;c1.note='rejected by business rules';c1.points=(d1.details||[]).map(esc);
+    calls.push({method:'PUT',skip:true},{method:'POST',skip:true});drawTrace();steps(-1,-1,0);
+    $('upMsg').innerHTML='<div class="msg err"><b>Rejected (400).</b> Nothing was created and no file was uploaded.</div>';return}
+  c1.note='only details sent, no file';
+  c1.points=['business rules passed',d1.newVersionOfExisting?`same name exists → <b>new version v${d1.version}</b> of asset ${esc(d1.assetId.slice(0,8))}…`:`asset ID <b>${esc(d1.assetId.slice(0,8))}…</b>, version ${d1.version}`,
+    `signed upload URL to <span class="port p${portOf(d1.uploadUrl)}">storage :${portOf(d1.uploadUrl)}</span>, ${signedUrlInfo(d1.uploadUrl)}`];
+  drawTrace();steps(1,0);await pause();
+  // call 2: the file goes straight to storage
+  const [r2,ms2]=await timed(()=>fetch(d1.uploadUrl,{method:'PUT',headers:d1.headers,body:file}));
+  const c2={method:'PUT',url:d1.uploadUrl,status:r2.status,ms:ms2,note:'file goes straight to storage',
+    req:'PUT '+esc(d1.uploadUrl)+'\nContent-Type: '+esc(d1.headers['Content-Type'])+'\n\n<binary: '+esc(file.name)+', '+(file.size/1048576).toFixed(2)+' MB>',
+    res:r2.status+' '+esc(r2.statusText||'')+' (empty body)',
+    points:[`${(file.size/1048576).toFixed(2)} MB sent to <span class="port p${portOf(d1.uploadUrl)}">:${portOf(d1.uploadUrl)}</span> (storage), not to <span class="port p8080">:8080</span> (Asset API)`]};
+  calls.push(c2);
+  if(!r2.ok){c2.bad=true;calls.push({method:'POST',skip:true});drawTrace();steps(-1,0,1);$('upMsg').innerHTML='<div class="msg err">Upload to storage failed.</div>';return}
+  drawTrace();steps(2,1);await pause();
+  // call 3: confirm, the asset or version becomes current, event follows
+  const [r3,ms3]=await timed(()=>fetch(d1.completeUrl,{method:'POST'}));
+  const a=await r3.json();
+  const c3={method:'POST',url:d1.completeUrl,status:r3.status,ms:ms3,req:'POST '+esc(d1.completeUrl)+'\n(no body)',res:r3.status+'\n'+json(a)};
+  calls.push(c3);
+  if(!r3.ok){c3.bad=true;c3.note='check failed after upload';c3.points=(a.details||[]).map(esc).concat(['file deleted, no event']);drawTrace();steps(-1,1,2);
+    $('upMsg').innerHTML='<div class="msg err"><b>Rejected after upload.</b> The file was deleted.</div>';return}
+  c3.note='file checked in storage';
+  c3.points=[`size matches (${(file.size/1048576).toFixed(2)} MB)`,d1.newVersionOfExisting?`v${a.currentVersion} is now current, same asset ID`:`asset created, v1`,
+    `${d1.newVersionOfExisting?'AssetUpdated':'AssetCreated'} goes to Kafka (see Asset events)`];
+  drawTrace();steps(-1,2);
+  $('upMsg').innerHTML=d1.newVersionOfExisting
+    ?`<div class="msg ok">New version <b>v${a.currentVersion}</b> of existing asset <b>${esc(a.id.slice(0,8))}…</b> (same asset ID).</div>`
+    :`<div class="msg ok">Asset created: <b>${esc(a.id.slice(0,8))}…</b> v1.</div>`;
+  selected=a.id;refresh();if(!d1.newVersionOfExisting)loadSuggestions(a.id);
 };
 
 /* ---------- 2. AI suggestions with human approval ---------- */

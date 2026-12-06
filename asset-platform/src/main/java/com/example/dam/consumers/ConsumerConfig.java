@@ -19,8 +19,10 @@ public class ConsumerConfig {
             ConsumerFactory<String, String> consumerFactory, KafkaTemplate<String, String> template, DamProperties props) {
         var factory = new ConcurrentKafkaListenerContainerFactory<String, String>();
         factory.setConsumerFactory(consumerFactory);
-        factory.setCommonErrorHandler(new DefaultErrorHandler(new DeadLetterPublishingRecoverer(template,
-                (record, ex) -> new TopicPartition(props.topics().deadLetter(), record.partition())), new FixedBackOff(1000L, 2)));
+        var sendToDeadLetterTopic = new DeadLetterPublishingRecoverer(template,
+                (record, ex) -> new TopicPartition(props.topics().deadLetter(), record.partition()));
+        var retryTwiceOneSecondApart = new FixedBackOff(1000L, 2);
+        factory.setCommonErrorHandler(new DefaultErrorHandler(sendToDeadLetterTopic, retryTwiceOneSecondApart));
         return factory;
     }
 }

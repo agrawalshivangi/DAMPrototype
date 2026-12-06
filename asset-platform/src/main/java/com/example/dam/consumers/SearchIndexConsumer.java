@@ -1,32 +1,24 @@
 package com.example.dam.consumers;
 
-import com.example.dam.activity.ActivityLog;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
-/** Second, independent consumer group: keeps working even when the product app fails. */
+/** Second, independent consumer group: it gets every event too, and keeps working even if the product app fails. */
 @Component
 public class SearchIndexConsumer {
+    private static final Logger log = LoggerFactory.getLogger(SearchIndexConsumer.class);
     private final ObjectMapper json;
-    private final ActivityLog activity;
 
-    public SearchIndexConsumer(ObjectMapper json, ActivityLog activity) {
-        this.json = json;
-        this.activity = activity;
-    }
+    public SearchIndexConsumer(ObjectMapper json) { this.json = json; }
 
     @KafkaListener(topics = "${dam.topics.business}", groupId = "search-index")
     public void onEvent(ConsumerRecord<String, String> record) throws Exception {
         JsonNode e = json.readTree(record.value());
-        String type = e.path("type").asText();
-        String verb = switch (type) {
-            case "AssetCreated" -> "Indexed";
-            case "AssetDeleted" -> "Removed from index";
-            default -> "Index updated for";
-        };
-        activity.ok("Search index", verb + " " + e.path("assetId").asText().substring(0, 8) + " v" + e.path("version").asInt());
+        log.info("Search index: {} for {} v{}", e.path("type").asText(), e.path("assetId").asText(), e.path("version").asInt());
     }
 }

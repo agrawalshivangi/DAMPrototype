@@ -1,6 +1,7 @@
 package com.example.dam.asset;
 
-import com.example.dam.activity.ActivityLog;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import com.example.dam.ai.MetadataSuggester;
 import com.example.dam.asset.Dtos.*;
 import com.example.dam.events.Journal;
@@ -19,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class AssetService {
+    private static final Logger log = LoggerFactory.getLogger(AssetService.class);
     /** One folder for the prototype. Same folder + same file name = new version of the existing asset. */
     public static final String FOLDER = "assets";
 
@@ -28,17 +30,15 @@ public class AssetService {
     private final BlobStorage storage;
     private final Journal journal;
     private final MetadataSuggester suggester;
-    private final ActivityLog activity;
 
     public AssetService(AssetRepository assets, AssetVersionRepository versions, BusinessRules rules, BlobStorage storage,
-                        Journal journal, MetadataSuggester suggester, ActivityLog activity) {
+                        Journal journal, MetadataSuggester suggester) {
         this.assets = assets;
         this.versions = versions;
         this.rules = rules;
         this.storage = storage;
         this.journal = journal;
         this.suggester = suggester;
-        this.activity = activity;
     }
 
     /**
@@ -55,13 +55,13 @@ public class AssetService {
         boolean newVersion = existing != null;
         List<String> errors = rules.check(req.fileName(), req.fileSize(), req.metadata(), !newVersion);
         if (!errors.isEmpty()) {
-            activity.error("Asset API", "Rejected " + req.fileName() + ": " + String.join("; ", errors));
+            log.warn("Rejected " + req.fileName() + ": " + String.join("; ", errors));
             throw new ValidationFailedException(errors);
         }
         if (newVersion) {
             int next = versions.findByAssetIdOrderByVersionNumberDesc(existing.getId()).stream()
                     .mapToInt(AssetVersion::getVersionNumber).max().orElse(0) + 1;
-            activity.ok("Asset API", "Business rules passed. " + req.fileName() + " already exists: this upload becomes v" + next
+            log.info("Business rules passed. " + req.fileName() + " already exists: this upload becomes v" + next
                     + " of asset " + existing.getId().toString().substring(0, 8));
             return ticket(existing, next, true, req.fileSize(), "New version");
         }
@@ -72,7 +72,7 @@ public class AssetService {
         a.setConfidentiality(m.get("confidentiality"));
         a.setDescription(m.getOrDefault("description", ""));
         assets.save(a);
-        activity.ok("Asset API", "Business rules passed for " + req.fileName() + " (" + mb(req.fileSize()) + ")");
+        log.info("Business rules passed for " + req.fileName() + " (" + mb(req.fileSize()) + ")");
         return ticket(a, 1, false, req.fileSize(), "Initial upload");
     }
 
@@ -80,7 +80,7 @@ public class AssetService {
         String key = a.getId() + "/v" + version + "/" + a.getFileName();
         versions.save(new AssetVersion(a.getId(), version, key, size, comment));
         String url = storage.uploadUrl(key, a.getMimeType());
-        activity.ok("Asset API", "Signed upload URL issued for " + a.getFileName() + " v" + version + " (client uploads directly to storage)");
+        log.info("Signed upload URL issued for " + a.getFileName() + " v" + version + " (client uploads directly to storage)");
         return new UploadTicket(a.getId(), version, newVersion, url, "PUT", Map.of("Content-Type", a.getMimeType()),
                 "/api/assets/" + a.getId() + "/versions/" + version + "/complete",
                 "Upload the file straight to storage with this URL, then call completeUrl. The file never passes through the Asset API.");
@@ -105,10 +105,10 @@ public class AssetService {
             storage.delete(v.getStorageKey());
             if (isNew) {
                 discard(a);
-                activity.error("Asset API", "Check failed after upload, file and asset deleted (no event): " + String.join("; ", errors));
+                log.warn("Check failed after upload, file and asset deleted (no event): " + String.join("; ", errors));
             } else {
                 versions.delete(v);
-                activity.error("Asset API", "Check failed after upload, v" + version + " deleted, v" + a.getCurrentVersion()
+                log.warn("Check failed after upload, v" + version + " deleted, v" + a.getCurrentVersion()
                         + " stays current (no event): " + String.join("; ", errors));
             }
             throw new ValidationFailedException(errors);
@@ -116,8 +116,8 @@ public class AssetService {
         v.setState(AssetVersion.State.STORED);
         a.setCurrentVersion(version);
         a.touch();
-        activity.ok("Blob storage", "Found " + a.getFileName() + " v" + version + " (" + mb(size) + "), uploaded directly by the client");
-        activity.ok("Asset API", isNew ? "Asset created: " + a.getId() + " v1"
+        log.info("Found " + a.getFileName() + " v" + version + " (" + mb(size) + "), uploaded directly by the client");
+        log.info(isNew ? "Asset created: " + a.getId() + " v1"
                 : "New version v" + version + " is now current for asset " + a.getId().toString().substring(0, 8) + " (same ID, history kept)");
         journal.record(isNew ? "asset.created" : "asset.updated", a);
         journal.record("asset.processing_completed", a); // renditions/tags done: technical event, filtered later
@@ -134,7 +134,7 @@ public class AssetService {
     public MetadataSuggester.Suggestion suggest(UUID assetId) {
         Asset a = find(assetId);
         var s = suggester.suggest(a);
-        activity.ok("AI suggester", s.tags().size() + " tags suggested for " + a.getFileName() + "; waiting for human review");
+        log.info(s.tags().size() + " tags suggested for " + a.getFileName() + "; waiting for human review");
         return s;
     }
 
@@ -146,7 +146,7 @@ public class AssetService {
         a.setDescription(req.description());
         a.setTagList(req.tags().stream().map(t -> t.trim().toLowerCase(Locale.ROOT)).filter(t -> !t.isEmpty()).distinct().toList());
         a.touch();
-        activity.ok("Asset API", "Metadata saved, approved by " + req.approvedBy() + (req.editedByUser() ? " (AI suggestion edited)" : " (AI suggestion accepted)"));
+        log.info("Metadata saved, approved by " + req.approvedBy() + (req.editedByUser() ? " (AI suggestion edited)" : " (AI suggestion accepted)"));
         journal.record("asset.metadata_updated", a);
         return view(a);
     }
@@ -161,7 +161,7 @@ public class AssetService {
             a.setTagList(tags);
         }
         a.touch();
-        activity.ok("Asset API", "Tags added to " + a.getFileName() + ": " + String.join(", ", req.addTags() == null ? List.of() : req.addTags()));
+        log.info("Tags added to " + a.getFileName() + ": " + String.join(", ", req.addTags() == null ? List.of() : req.addTags()));
         journal.record("asset.metadata_updated", a);
         return view(a);
     }
@@ -173,7 +173,7 @@ public class AssetService {
         for (AssetVersion v : versions.findByAssetIdOrderByVersionNumberDesc(assetId)) storage.delete(v.getStorageKey());
         versions.deleteByAssetId(assetId);
         assets.delete(a);
-        activity.ok("Asset API", "Asset " + a.getFileName() + " deleted with all versions");
+        log.info("Asset " + a.getFileName() + " deleted with all versions");
     }
 
     @Transactional(readOnly = true)

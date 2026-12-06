@@ -1,15 +1,15 @@
 package com.example.dam.events;
 
 import com.example.dam.DamProperties;
-import com.example.dam.activity.ActivityLog;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.kafka.support.SendResult;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -20,23 +20,22 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class JournalProducer {
+    private static final Logger log = LoggerFactory.getLogger(JournalProducer.class);
     static final String NAME = "journal-producer";
 
     private final JournalRepository journal;
     private final ProducerPositionRepository positions;
     private final KafkaTemplate<String, String> kafka;
     private final ObjectMapper json;
-    private final ActivityLog activity;
     private final String rawTopic;
     private final AtomicBoolean kafkaReachable = new AtomicBoolean(true);
 
     public JournalProducer(JournalRepository journal, ProducerPositionRepository positions, KafkaTemplate<String, String> kafka,
-                           ObjectMapper json, ActivityLog activity, DamProperties props) {
+                           ObjectMapper json, DamProperties props) {
         this.journal = journal;
         this.positions = positions;
         this.kafka = kafka;
         this.json = json;
-        this.activity = activity;
         this.rawTopic = props.topics().raw();
     }
 
@@ -44,31 +43,20 @@ public class JournalProducer {
     public void publishPending() {
         ProducerPosition pos = positions.findById(NAME).orElseGet(() -> positions.save(new ProducerPosition(NAME)));
         List<JournalEvent> pending = journal.findTop100ByIdGreaterThanOrderByIdAsc(pos.getPosition());
-        if (pending.isEmpty()) return;
-
-        if (!kafkaReachable.get()) {
-            // probe quietly; announce recovery only once it works
-        } else {
-            activity.ok("Event producer", "Read journal since position " + pos.getPosition() + ": " + pending.size() + " new");
-        }
         for (JournalEvent e : pending) {
             try {
-                SendResult<String, String> r = kafka.send(rawTopic, e.getAssetId().toString(), toMessage(e)).get(6, TimeUnit.SECONDS);
-                if (kafkaReachable.compareAndSet(false, true)) {
-                    activity.ok("Event producer", "Kafka reachable again: replaying backlog from position " + pos.getPosition());
-                }
-                pos.moveTo(e.getId());
-                positions.save(pos);
-                activity.ok("Kafka raw", "#" + e.getId() + " " + e.getType() + " -> " + rawTopic
-                        + " (partition " + r.getRecordMetadata().partition() + ", offset " + r.getRecordMetadata().offset()
-                        + "); position saved " + e.getId());
+                // key = asset ID: all events of one asset go to the same partition, so they stay in order
+                kafka.send(rawTopic, e.getAssetId().toString(), toMessage(e)).get(6, TimeUnit.SECONDS);
             } catch (Exception ex) {
                 if (kafkaReachable.compareAndSet(true, false)) {
-                    activity.error("Event producer", "Kafka unavailable: position NOT saved, stays at " + pos.getPosition()
-                            + ". Will retry.");
+                    log.warn("Kafka unavailable: position stays at {}, will retry", pos.getPosition());
                 }
-                return;
+                return; // position not moved: this event and the rest are sent again on the next run
             }
+            if (kafkaReachable.compareAndSet(false, true)) log.info("Kafka reachable again: replaying from position {}", pos.getPosition());
+            pos.moveTo(e.getId()); // only after Kafka confirmed
+            positions.save(pos);
+            log.info("Sent journal #{} ({}) to {}", e.getId(), e.getType(), rawTopic);
         }
     }
 

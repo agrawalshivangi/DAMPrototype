@@ -1,7 +1,7 @@
 package com.example.dam.events;
 
 import com.example.dam.DamProperties;
-import com.example.dam.activity.ActivityLog;
+import com.example.dam.activity.EventFeed;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.LinkedHashMap;
@@ -9,6 +9,8 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
@@ -19,6 +21,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class EventProcessor {
+    private static final Logger log = LoggerFactory.getLogger(EventProcessor.class);
     private static final Map<String, String> MAPPING = Map.of(
             "asset.created", "AssetCreated",
             "asset.updated", "AssetUpdated",
@@ -27,13 +30,13 @@ public class EventProcessor {
 
     private final KafkaTemplate<String, String> kafka;
     private final ObjectMapper json;
-    private final ActivityLog activity;
+    private final EventFeed feed;
     private final String businessTopic;
 
-    public EventProcessor(KafkaTemplate<String, String> kafka, ObjectMapper json, ActivityLog activity, DamProperties props) {
+    public EventProcessor(KafkaTemplate<String, String> kafka, ObjectMapper json, EventFeed feed, DamProperties props) {
         this.kafka = kafka;
         this.json = json;
-        this.activity = activity;
+        this.feed = feed;
         this.businessTopic = props.topics().business();
     }
 
@@ -43,7 +46,7 @@ public class EventProcessor {
         String rawType = raw.path("type").asText();
         String businessType = MAPPING.get(rawType);
         if (businessType == null) {
-            activity.ok("Event processor", "Filtered " + rawType + " (technical event, not for consumers)");
+            log.info("Filtered {} (technical event, not for consumers)", rawType);
             return;
         }
         JsonNode data = raw.path("data");
@@ -56,12 +59,11 @@ public class EventProcessor {
         event.put("version", raw.path("version").asInt());
         event.put("title", data.path("title").asText(null));
         event.put("occurredAt", data.path("occurredAt").asText());
-        event.put("sourcePosition", raw.path("position").asLong());
-        var r = kafka.send(businessTopic, record.key(), json.writeValueAsString(event)).get(6, TimeUnit.SECONDS);
+        kafka.send(businessTopic, record.key(), json.writeValueAsString(event)).get(6, TimeUnit.SECONDS);
+        log.info("Published {} for {}", businessType, record.key());
+
         String path = data.path("path").asText();
-        activity.event(businessType, record.key(), path.substring(path.lastIndexOf('/') + 1), detail(rawType, raw.path("version").asInt()));
-        activity.ok("Kafka business", businessType + " for " + shortId(record.key()) + " v" + raw.path("version").asInt()
-                + " (partition " + r.getRecordMetadata().partition() + ", offset " + r.getRecordMetadata().offset() + ")");
+        feed.add(businessType, record.key(), path.substring(path.lastIndexOf('/') + 1), detail(rawType, raw.path("version").asInt()));
     }
 
     private static String detail(String rawType, int version) {
@@ -72,6 +74,4 @@ public class EventProcessor {
             default -> "";
         };
     }
-
-    static String shortId(String id) { return id == null ? "" : id.substring(0, Math.min(8, id.length())); }
 }
