@@ -1,0 +1,52 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: asset-platform
+  datasource:
+    url: jdbc:postgresql://localhost:5432/dam
+    username: dam
+    password: dam
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+  kafka:
+    bootstrap-servers: localhost:9092
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        # fail fast when Kafka is down, so the journal position is not moved
+        max.block.ms: 3000
+        request.timeout.ms: 3000
+        delivery.timeout.ms: 5000
+    consumer:
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+
+dam:
+  topics:
+    raw: assets.raw
+    business: assets.business
+    dead-letter: assets.business.DLT
+  storage:
+    endpoint: http://localhost:9090
+    bucket: assets
+    region: us-east-1
+    upload-url-minutes: 15
+  rules:
+    allowed-types: [pdf, png, jpg, jpeg, txt, docx, pptx, xlsx, zip, psd]
+    max-bytes: 5368709120
+    required-metadata: [title, product, confidentiality]
+  producer:
+    poll-ms: 1000
+
+logging:
+  level:
+    org.apache.kafka: WARN
+    org.springframework.kafka: WARN
+    org.apache.kafka.clients.NetworkClient: ERROR

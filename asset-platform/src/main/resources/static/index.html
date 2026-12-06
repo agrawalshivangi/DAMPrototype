@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Asset platform prototype</title>
+<style>
+:root{--ink:#1C2433;--mut:#5B6472;--line:#DDE2EA;--bg:#F4F5F7;--card:#fff;--blue:#1F4E8C;--blue2:#E8EEF7;--ok:#1E7B4C;--ok2:#E6F4EC;--err:#B42318;--err2:#FDECEA;--warn:#8A5A12;--warn2:#FFF4DE;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.45}
+header{background:var(--card);border-bottom:1px solid var(--line);padding:14px 22px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+header h1{margin:0;font-size:19px}header p{margin:2px 0 0;color:var(--mut);font-size:13px}
+.metrics{display:flex;gap:8px;flex-wrap:wrap}
+.m{border:1px solid var(--line);border-radius:8px;padding:6px 10px;min-width:92px}
+.m span{display:block;font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.03em}
+.m b{font-size:16px;font-family:var(--mono)}
+.m.bad{border-color:var(--err);background:var(--err2)}.m.bad b{color:var(--err)}
+.m.warnm{border-color:#E3B341;background:var(--warn2)}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 460px;gap:16px;padding:16px 22px;align-items:start}
+.col{display:flex;flex-direction:column;gap:16px;min-width:0}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.card h2{margin:0;font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut)}
+button{font:inherit;border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;cursor:pointer;color:var(--ink)}
+button:hover{border-color:#AEB8C8}button.pri{background:var(--blue);border-color:var(--blue);color:#fff}button.danger{color:var(--err)}
+button:disabled{opacity:.45;cursor:default}
+input,select,textarea{font:inherit;width:100%;border:1px solid var(--line);border-radius:8px;padding:7px 9px;color:var(--ink);background:#fff}
+textarea{min-height:54px;resize:vertical}
+label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mut)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.f2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.st{border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:12px;color:var(--mut)}
+.st b{display:block;color:var(--ink)}
+.st.run{border-color:var(--blue);background:var(--blue2)}.st.done{border-color:var(--ok);background:var(--ok2)}.st.fail{border-color:var(--err);background:var(--err2)}
+.msg{border-radius:6px;padding:7px 10px;font-size:13px}
+.msg.ok{background:var(--ok2);color:var(--ok)}.msg.err{background:var(--err2);color:var(--err)}.msg.ai{background:var(--warn2);color:var(--warn)}
+.chip{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:2px 9px;font-size:12px;background:var(--blue2);color:var(--blue)}
+.chip.low{background:var(--warn2);color:var(--warn)}
+.chip button{border:0;background:none;padding:0;color:inherit;font-size:13px;line-height:1}
+.badge{border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700;background:#EEF0F3;color:#4B5563}
+.b-APPROVED{background:var(--ok2);color:var(--ok)}.b-RELEASED{background:var(--blue2);color:var(--blue)}
+.res{border:1px solid var(--line);border-radius:8px;padding:8px 10px;cursor:pointer;text-align:left;width:100%;background:#fff}
+.res.best{border-color:var(--blue);background:#F7F9FD}.res .t{font-weight:600}
+.ver{border-left:3px solid var(--line);padding:3px 9px;font-size:13px}.ver.cur{border-color:var(--blue)}
+pre{margin:0;font-family:var(--mono);font-size:12px;background:#F6F7F9;border:1px solid var(--line);border-radius:8px;padding:8px;white-space:pre-wrap}
+.feed{font-family:var(--mono);font-size:12px;max-height:calc(100vh - 260px);min-height:420px;overflow:auto;display:flex;flex-direction:column;gap:2px}
+.fe{display:grid;grid-template-columns:62px 118px 1fr;gap:8px;padding:4px 6px;border-radius:4px}
+.fe:nth-child(odd){background:#FAFBFC}
+.fe .c{color:var(--blue);font-weight:600}
+.fe.ERROR{background:var(--err2)}.fe.ERROR .c{color:var(--err)}
+.fe.WARN{background:var(--warn2)}.fe.WARN .c{color:var(--warn)}
+.mut{color:var(--mut)}.small{font-size:12px}
+.tip{font-size:12px;color:var(--mut);background:#F6F7F9;border:1px dashed var(--line);border-radius:8px;padding:8px 10px}
+code{font-family:var(--mono);font-size:12px}
+@media (max-width:1200px){.wrap{grid-template-columns:1fr}.grid2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+<div><h1>Asset platform prototype</h1><p>Real Spring Boot Asset API, direct upload to S3-compatible storage, journal → Kafka → consumers. Open-source stand-ins for AEM.</p></div>
+<div class="metrics" id="metrics"></div>
+</header>
+
+<div class="wrap">
+<div class="col">
+ <div class="grid2">
+  <section class="card">
+   <h2>1 · Upload asset</h2>
+   <label>File<input type="file" id="file"></label>
+   <div class="f2">
+    <label>Title *<input id="title" placeholder="e.g. Red running shoe photo"></label>
+    <label>Product *<input id="product" placeholder="e.g. RS-500"></label>
+    <label>Confidentiality *<select id="conf"><option value="">Choose…</option><option>Public</option><option>Internal</option><option>Confidential</option></select></label>
+    <label>Owner app<select id="owner"><option>product-app</option><option>brand-app</option></select></label>
+   </div>
+   <div class="row"><button class="pri" id="upload">Upload</button><span class="mut small">Folder: /content/dam/<span id="folderName">product</span></span></div>
+   <div class="steps" id="steps"></div>
+   <div id="upMsg"></div>
+  </section>
+
+  <section class="card">
+   <h2>2 · AI metadata suggestion</h2>
+   <div id="ai"><p class="mut">Upload an asset to get suggestions. Nothing is saved until you approve.</p></div>
+  </section>
+ </div>
+
+ <div class="grid2">
+  <section class="card">
+   <h2>3 · Natural-language search</h2>
+   <form class="row" id="sf"><input id="q" style="flex:1" value="latest approved running shoe campaign image"><button class="pri">Search</button></form>
+   <div id="results"></div>
+  </section>
+
+  <section class="card">
+   <h2>4 · Asset, versions and changes</h2>
+   <div id="detail"><p class="mut">Upload an asset or pick a search result.</p></div>
+  </section>
+ </div>
+</div>
+
+<div class="col">
+ <section class="card">
+  <h2>Live activity (from the running services)</h2>
+  <div class="row"><label class="row" style="flex-direction:row;gap:6px;color:var(--ink);font-size:13px"><input type="checkbox" id="fail" style="width:auto"> Simulate product app outage (retry → dead letter queue)</label></div>
+  <div class="tip">Kafka outage demo: run <code>docker compose stop kafka</code>, make a change (e.g. Mark Released), watch the lag grow, then <code>docker compose start kafka</code> and watch the backlog replay.</div>
+  <div class="feed" id="feed"></div>
+ </section>
+</div>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=t=>new Date(t).toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+async function api(method,url,body){
+  const r=await fetch(url,{method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+  const text=await r.text();const data=text?JSON.parse(text):null;
+  if(!r.ok){const e=new Error((data&&data.details||[r.status]).join('; '));e.data=data;throw e}
+  return data}
+let selected=null;
+
+/* ---------- 1. upload: rules + signed URL → direct PUT → complete ---------- */
+const STEPS=['Asset API: rules + signed URL','Browser → storage (direct PUT)','Asset API: complete'];
+function steps(run=-1,done=-1,fail=-1){$('steps').innerHTML=STEPS.map((s,i)=>`<div class="st ${i===fail?'fail':i<=done?'done':i===run?'run':''}"><b>${i+1}</b>${s}</div>`).join('')}
+steps();
+$('owner').onchange=()=>$('folderName').textContent=$('owner').value.replace('-app','');
+async function directPut(ticket,file){
+  const r=await fetch(ticket.uploadUrl,{method:'PUT',headers:ticket.headers,body:file});
+  if(!r.ok)throw new Error('Storage upload failed: HTTP '+r.status)}
+$('upload').onclick=async()=>{
+  const file=$('file').files[0];$('upMsg').innerHTML='';
+  if(!file){$('upMsg').innerHTML='<div class="msg err">Choose a file first.</div>';return}
+  const owner=$('owner').value;
+  const body={fileName:file.name,fileSize:file.size,mimeType:file.type||'application/octet-stream',folder:owner.replace('-app',''),ownerApp:owner,
+    metadata:{title:$('title').value.trim(),product:$('product').value.trim(),confidentiality:$('conf').value}};
+  steps(0);
+  try{
+    const t=await api('POST','/api/assets/uploads',body);
+    steps(1,0);await directPut(t,file);
+    steps(2,1);const a=await api('POST',t.completeUrl);
+    steps(-1,2);$('upMsg').innerHTML=`<div class="msg ok">Stored as <b>${esc(a.id.slice(0,8))}…</b> v${a.currentVersion}, status ${a.status}. The file went straight to storage, not through the API.</div>`;
+    selected=a.id;renderDetail();loadSuggestions(a.id);
+  }catch(e){steps(-1,-1,0);$('upMsg').innerHTML=`<div class="msg err"><b>Rejected (400).</b><br>${esc(e.message).replace(/; /g,'<br>')}</div>`}
+};
+
+/* ---------- 2. AI suggestions with human approval ---------- */
+let draft=null;
+async function loadSuggestions(id){
+  $('ai').innerHTML='<p class="mut">Asking the suggester…</p>';
+  const s=await api('GET',`/api/assets/${id}/suggestions`);
+  draft={id,title:s.title,desc:s.description,tags:s.tags.map(t=>[t.tag,t.confidence]),edited:false,source:s.source};drawAI()}
+function drawAI(){
+  const d=draft;
+  $('ai').innerHTML=`<div class="msg ai">Suggested by AI (${esc(d.source)}). Review and edit; nothing is final until you approve. Low-confidence tags are marked.</div>
+  <label>Title<input id="aT" value="${esc(d.title)}"></label>
+  <label>Description<textarea id="aD">${esc(d.desc)}</textarea></label>
+  <label>Tags<div class="row" style="gap:5px" id="aG">${d.tags.map((t,i)=>`<span class="chip ${t[1]<.8?'low':''}">${esc(t[0])} · ${Math.round(t[1]*100)}%<button data-x="${i}" aria-label="Remove">×</button></span>`).join('')}</div></label>
+  <input id="aN" placeholder="add a tag and press Enter">
+  <div class="row"><button class="pri" id="aOk">Approve metadata</button><span class="mut small">${d.edited?'Edited by you':'Unchanged AI suggestion'}</span></div>`;
+  const sync=()=>{if($('aT').value!==d.title||$('aD').value!==d.desc)d.edited=true;d.title=$('aT').value;d.desc=$('aD').value};
+  $('aG').onclick=e=>{const x=e.target.dataset.x;if(x!==undefined){sync();d.tags.splice(+x,1);d.edited=true;drawAI()}};
+  $('aN').onkeydown=e=>{if(e.key==='Enter'&&e.target.value.trim()){sync();d.tags.push([e.target.value.trim().toLowerCase(),1]);d.edited=true;drawAI();$('aN').focus()}};
+  $('aOk').onclick=async()=>{sync();
+    try{const a=await api('PUT',`/api/assets/${d.id}/metadata`,{title:d.title,description:d.desc,tags:d.tags.map(t=>t[0]),approvedBy:'product-owner',editedByUser:d.edited});
+      $('ai').innerHTML=`<div class="msg ok"><b>Approved.</b> Saved as final metadata; status ${a.status}. An AssetUpdated event follows.</div><div class="row" style="gap:4px">${a.tags.map(t=>`<span class="chip">${esc(t)}</span>`).join('')}</div>`;
+      draft=null;renderDetail()}catch(e){alert(e.message)}}}
+
+/* ---------- 3. natural-language search ---------- */
+$('sf').onsubmit=async e=>{e.preventDefault();
+  const r=await api('POST','/api/search',{query:$('q').value});const u=r.understood;
+  const und=[u.keywords.length?'about: '+u.keywords.join(', '):'',u.status?'status: '+u.status:'',u.imagesOnly?'type: image':'',u.latestFirst?'latest first':''].filter(Boolean).join(' · ');
+  $('results').innerHTML=`<div class="small mut">Understood as ${esc(und||'anything')}</div>
+  <details class="small mut"><summary>Equivalent AEM QueryBuilder query</summary><pre>${esc(r.queryBuilderEquivalent)}</pre></details>`+
+  (r.hits.length?r.hits.map((h,i)=>`<button class="res ${i===0?'best':''}" data-id="${h.asset.id}"><div class="row" style="justify-content:space-between"><span class="t">${esc(h.asset.title||h.asset.fileName)}</span><span class="badge b-${h.asset.status}">${h.asset.status}</span></div>
+   <div class="small mut">${esc(h.asset.fileName)} · v${h.asset.currentVersion} · ${h.score}% match · updated ${fmt(h.asset.updatedAt)}</div>
+   <div class="row" style="gap:4px;margin-top:3px">${h.asset.tags.map(t=>`<span class="chip">${esc(t)}</span>`).join('')}</div></button>`).join(''):'<p class="mut">No matching assets.</p>')};
+$('results').onclick=e=>{const b=e.target.closest('.res');if(b){selected=b.dataset.id;renderDetail()}};
+
+/* ---------- 4. asset detail: versions, status change, delete ---------- */
+async function renderDetail(){
+  if(!selected)return;
+  let a;try{a=await api('GET','/api/assets/'+selected)}catch(e){$('detail').innerHTML='<p class="mut">Asset no longer exists.</p>';return}
+  $('detail').innerHTML=`<div class="row" style="justify-content:space-between"><b>${esc(a.title||a.fileName)}</b><span class="badge b-${a.status}">${a.status}</span></div>
+  <div class="small mut">${esc(a.id)}<br>${esc(a.path)} · owner ${esc(a.ownerApp)}</div>
+  <div class="row" style="gap:4px">${a.tags.map(t=>`<span class="chip">${esc(t)}</span>`).join('')}</div>
+  ${a.downloadUrl?`<a class="small" href="${esc(a.downloadUrl)}" target="_blank" rel="noopener">Download current version (signed URL)</a>`:''}
+  <div class="row"><input type="file" id="vFile" style="flex:1"><input id="vNote" placeholder="What changed?" style="flex:1"></div>
+  <div class="row"><button class="pri" id="vUp">Upload new version</button><button id="rel">Mark Released</button><button class="danger" id="del">Delete</button></div>
+  <div id="vMsg"></div>
+  <div><b class="small">Version history</b>${a.versions.map((v,i)=>`<div class="ver ${i===0?'cur':''}"><b>v${v.version}</b>${i===0?' (current)':''} · ${fmt(v.createdAt)} · ${esc(v.createdBy)} · ${(v.sizeBytes/1048576).toFixed(2)} MB<br><span class="mut">${esc(v.comment)}</span></div>`).join('')}</div>`;
+  $('vUp').onclick=async()=>{const f=$('vFile').files[0];if(!f){$('vMsg').innerHTML='<div class="msg err">Choose a file for the new version.</div>';return}
+    try{const t=await api('POST',`/api/assets/${a.id}/versions/uploads`,{fileSize:f.size,mimeType:f.type,comment:$('vNote').value||'New version',requestedBy:a.ownerApp});
+      await directPut(t,f);await api('POST',t.completeUrl);renderDetail()}catch(e){$('vMsg').innerHTML=`<div class="msg err">${esc(e.message)}</div>`}};
+  $('rel').onclick=async()=>{await api('PATCH','/api/assets/'+a.id,{status:'RELEASED'});renderDetail()};
+  $('del').onclick=async()=>{if(!confirm('Delete this asset and all versions?'))return;await api('DELETE',`/api/assets/${a.id}?requestedBy=${encodeURIComponent(a.ownerApp)}`);selected=null;$('detail').innerHTML='<p class="mut">Deleted. An AssetDeleted event follows.</p>'};
+}
+
+/* ---------- live activity + status ---------- */
+let after=0;
+async function poll(){
+  try{
+    const items=await api('GET','/api/ops/activity?after='+after);
+    if(items.length){after=items[items.length-1].seq;
+      const feed=$('feed');const atBottom=feed.scrollTop+feed.clientHeight>=feed.scrollHeight-20;
+      feed.insertAdjacentHTML('beforeend',items.map(e=>`<div class="fe ${e.status}"><span class="mut">${new Date(e.at).toTimeString().slice(0,8)}</span><span class="c">${esc(e.component)}</span><span>${esc(e.message)}</span></div>`).join(''));
+      if(atBottom)feed.scrollTop=feed.scrollHeight}
+    const s=await api('GET','/api/ops/status');
+    const m=[['Journal position',s.journalPosition],['Saved position',s.savedPosition,s.lag>0?'warnm':''],['Event lag',s.lag,s.lag>0?'warnm':''],['Kafka',s.kafkaReachable?'UP':'DOWN',s.kafkaReachable?'':'bad'],['Dead letters',s.deadLetterCount,s.deadLetterCount?'bad':''],['Product app',s.productAppFailing?'FAILING':'OK',s.productAppFailing?'bad':'']];
+    $('metrics').innerHTML=m.map(([k,v,c])=>`<div class="m ${c||''}"><span>${k}</span><b>${esc(v)}</b></div>`).join('');
+    $('fail').checked=s.productAppFailing;
+  }catch(e){$('metrics').innerHTML='<div class="m bad"><span>Asset API</span><b>OFFLINE</b></div>'}
+  setTimeout(poll,1000)}
+$('fail').onchange=e=>api('POST','/api/ops/product-app/failing',{failing:e.target.checked});
+poll();
+}
+</script>
+</body>
+</html>

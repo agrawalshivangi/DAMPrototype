@@ -1,61 +1,97 @@
-# DAM Prototype · architecture walkthrough
+# DAM Prototype
 
-An interactive prototype of a central asset management platform for internal applications. It shows how one asset moves through the architecture: upload, metadata review, versions, change events, search, and what happens when something fails.
+A working prototype of a central asset management platform for internal applications. It covers the basic asset lifecycle: upload, AI metadata suggestion with human approval, versions, change events to Kafka, natural-language search, and what happens when Kafka or a consumer fails.
 
-Everything is simulated in the browser. No real AEM, Adobe I/O Events or Kafka is called, and nothing leaves the page.
+The target architecture uses AEM as a Cloud Service. AEM is licensed, so this prototype uses open-source stand-ins for AEM and keeps our own Integration Layer (Asset API and event services) as real code.
+
+| Folder | What it is |
+|---|---|
+| `asset-platform/` | Spring Boot service: Asset API, event producer, event processor and sample consumers, plus a small UI |
+| `docker-compose.yml` | Kafka, Postgres and S3-compatible blob storage |
+| `walkthrough/` | Browser-only architecture walkthrough of the full target design (no install needed) |
 
 ## Run it
 
-Open `index.html` in any modern browser. There is no build step, server or dependency.
+You need **Java 17+** and **Docker** (Docker Desktop on Mac or Windows).
 
-## Architecture shown
-
-```
-Upload app → Asset API (ours) → AEM as a Cloud Service → Adobe I/O Events journal
-                 │                      │                          │
-                 └→ Blob storage ←──────┘ (direct binary upload)    ↓
-                                                         Event producer (ours) → Position store
-                                                                   ↓
-Consumers ← Kafka business topic ← Event processor (ours) ← Kafka raw topic
-(Product app, Search index, Campaign portal)   └→ Dead letter queue
+```bash
+docker compose up -d                     # Kafka, Postgres, blob storage
+cd asset-platform
+./mvnw spring-boot:run                   # Windows: mvnw.cmd spring-boot:run
 ```
 
-- **AEM as a Cloud Service** stores assets, metadata and versions, and runs Smart Tags. Standard features, configured, not built.
-- **Integration Layer (what we build):**
-  - **Asset API:** one entry point for every app. It checks business rules and starts AEM's direct binary upload, but never carries the file.
-  - **Event producer:** reads the Adobe I/O Events journal and saves its position only after Kafka confirms.
-  - **Event processor:** filters technical events and maps the rest to `AssetCreated`, `AssetUpdated` and `AssetDeleted`, keyed by asset ID.
-- **Kafka** (run by the platform team) delivers events to any app that subscribes.
+Open http://localhost:8080. The first start downloads Maven dependencies, so it takes a few minutes.
 
-## Screen layout
+To stop: `Ctrl+C`, then `docker compose down` (add `-v` to clear the data).
 
-- **Metrics:** assets, journal position, saved position, event lag, Kafka status, business messages, dead letter queue.
-- **Scenarios:** pick one and press **Run scenario**. Each says what it proves.
-- **Live architecture:** the active component and connection light up at each step.
-- **Trace:** every step with time, component, status and duration.
-- **Payload inspector:** click a trace step to see its request, response or event (realistic, simplified shapes).
-- **AEM repository** and **Kafka business topic:** the current state after each scenario.
+## How it maps to the target architecture
 
-## Scenarios
+| Target (licensed / managed) | In this prototype |
+|---|---|
+| AEM blob storage and direct binary upload | S3-compatible storage (Adobe S3Mock). The API issues a signed upload URL; the client sends the file straight to storage |
+| AEM repository: assets, metadata, versions | Postgres |
+| Adobe I/O Events journal | `journal_event` table, written in the same transaction as the change. The row ID is the journal position |
+| AEM Smart Tags | `KeywordMetadataSuggester`: **simulated**, behind the `MetadataSuggester` interface |
+| AEM QueryBuilder search | `NaturalLanguageSearch`: **simulated** parsing over Postgres. It also shows the equivalent QueryBuilder query |
+| Kafka | Real Apache Kafka (KRaft, single node) |
 
-| # | Scenario | What it proves |
+```
+App / UI ──► Asset API ──► rules ──► signed URL ──► App uploads file directly to blob storage
+                │                                            │
+                └── complete ◄───────────────────────────────┘
+                       │  (asset + version + journal row, one transaction)
+                       ▼
+               Journal ──► Event producer ──► assets.raw ──► Event processor ──► assets.business
+                           (position saved                  (filters technical      │
+                            after Kafka ack)                 events, maps to         ├─► Product app ──► retries ──► assets.business.DLT
+                                                             AssetCreated /          └─► Search index
+                                                             AssetUpdated /
+                                                             AssetDeleted, key = asset ID)
+```
+
+## Main code
+
+| Class | Role |
+|---|---|
+| `asset/AssetController`, `AssetService` | Asset API: upload, versions, metadata, status, delete |
+| `asset/BusinessRules` | Required metadata, allowed file types, size limit, file name |
+| `storage/BlobStorage` | Signed upload and download URLs, size check |
+| `events/Journal`, `JournalProducer` | Journal and producer. Position is saved only after Kafka confirms (at-least-once) |
+| `events/EventProcessor` | Raw → business events |
+| `consumers/ProductAppConsumer` | Example consumer with retries and a dead letter topic |
+| `consumers/SearchIndexConsumer`, `DeadLetterMonitor` | Second consumer, and an alert on dead letters |
+| `ai/KeywordMetadataSuggester` | Simulated AI suggestion |
+| `search/NaturalLanguageSearch` | Simulated natural-language search |
+
+## API
+
+| Method | Path | Purpose |
 |---|---|---|
-| 1 | Upload: happy path | Business rules, then `initiateUpload` → chunks straight to blob storage → `completeUpload`. Smart Tags (with confidence) and a suggested title and description wait for a person to approve them. `AssetCreated`, then `AssetUpdated` after approval. |
-| 2 | Upload rejected | Missing metadata, a blocked file type and a bad file name return `400`. Nothing reaches AEM; no event. |
-| 3 | New version | `completeUpload` with `createVersion` keeps full history. `AssetUpdated` lands on the same partition, so events for one asset stay in order. |
-| 4 | Kafka outage and replay | Kafka goes down; uploads and edits still work. The producer does not move its journal position, so the lag grows. When Kafka is back, the backlog is replayed in order with nothing lost. |
-| 5 | Consumer fails | The product app fails three retries and the message goes to the dead letter queue. Search and the campaign portal carry on. |
-| 6 | Natural-language search and fetch | A plain-language question is turned into an AEM QueryBuilder query (the semantic layer is simulated). The best match is fetched by asset ID, so no app keeps its own copy. |
+| POST | `/api/assets/uploads` | Check rules, create the asset, return a signed upload URL |
+| POST | `/api/assets/{id}/versions/{v}/complete` | Confirm the file is in storage; asset becomes Draft; event |
+| POST | `/api/assets/{id}/versions/uploads` | Start a new version |
+| GET | `/api/assets`, `/api/assets/{id}` | List and fetch, with a signed download URL |
+| GET | `/api/assets/{id}/suggestions` | AI title, description and tags (simulated) |
+| PUT | `/api/assets/{id}/metadata` | Person approves or edits the suggestion |
+| PATCH | `/api/assets/{id}` | Change status (e.g. Released) or add tags |
+| DELETE | `/api/assets/{id}?requestedBy=` | Delete (owner app only) |
+| POST | `/api/search` | Natural-language search |
+| GET | `/api/ops/status`, `/api/ops/activity` | Journal and saved position, lag, dead letters, activity feed |
 
-Suggested live demo, about 4 minutes: **1 → 4 → 6**. Keep 2, 3 and 5 for questions.
+## Demo script (about 5 minutes)
+
+1. **Upload.** Choose an image, fill in the title and product, leave Confidentiality empty, then Upload. The upload is rejected by the business rules (400). Pick Confidentiality and upload again. Watch three steps: rules and signed URL, direct upload to storage, complete. The feed shows `AssetCreated` reaching the product app and the search index.
+2. **AI suggestion.** Edit the suggested tags and Approve. Status becomes Approved and `AssetUpdated` follows.
+3. **Search.** Try `latest approved shoe images`. Open "Equivalent AEM QueryBuilder query".
+4. **New version.** Upload a second file on the asset. History keeps v1 and v2, and `AssetUpdated` uses the same key, so it lands on the same partition.
+5. **Kafka outage.** Run `docker compose stop kafka`, then click Mark Released. The change is saved, the lag grows, and the saved position does not move. Run `docker compose start kafka` and the backlog is replayed in order.
+6. **Consumer fails.** Tick "Simulate product app outage" and make a change. The product app retries, then the message goes to the dead letter topic. The search index is not affected.
 
 ## What is simulated
 
-| Simulated | Note |
-|---|---|
-| AEM, blob storage, I/O Events, Kafka | In-memory state; **Reset demo** clears it |
-| API and event payloads | Realistic shapes, simplified |
-| Smart Tags and the suggested title and description | Fixed suggestions for the demo asset |
-| Natural-language search | Keyword and synonym matching on sample assets, translated to a real-looking QueryBuilder query |
+- **AI metadata suggestion:** keyword rules, not a model. In the target design this is AEM Smart Tags, and a person always approves.
+- **Natural-language search:** synonyms and simple filters, not a semantic model.
+- **Product app outage:** a switch in the UI.
+- Security and authentication are left out.
 
 Sample data is for demonstration only. Built with AI assistance.
